@@ -9,10 +9,10 @@ use std::process::Stdio;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio_util::sync::CancellationToken;
 
-use super::info::Info;
+use super::info::{Info, PlaylistInfo};
 use super::process::{command, kill_tree};
 use crate::error::{Error, Result};
-use crate::settings::{SponsorBlock, VideoPostprocess};
+use crate::settings::{SponsorBlock, SubtitleFormat, VideoPostprocess};
 use crate::types::RequestHeaders;
 
 /// Marks Oxyd's progress lines among yt-dlp's output.
@@ -68,9 +68,18 @@ fn postprocess_args(
     let mut args = Vec::new();
     if prefs.embed_subtitles && video {
         args.push("--embed-subs".into());
-        if !prefs.subtitle_languages.is_empty() {
-            args.extend(["--sub-langs".into(), prefs.subtitle_languages.clone()]);
+    }
+    if prefs.save_subtitles && video {
+        args.push("--write-subs".into());
+        if prefs.subtitle_format == SubtitleFormat::Srt {
+            args.extend(["--convert-subs".into(), "srt".into()]);
         }
+    }
+    if (prefs.embed_subtitles || prefs.save_subtitles)
+        && video
+        && !prefs.subtitle_languages.is_empty()
+    {
+        args.extend(["--sub-langs".into(), prefs.subtitle_languages.clone()]);
     }
     if prefs.embed_metadata {
         args.push("--embed-metadata".into());
@@ -211,6 +220,57 @@ impl YtDlp {
             return Err(failure(&String::from_utf8_lossy(&err)));
         }
         Info::parse(&out)
+    }
+
+    /// `yt-dlp --flat-playlist -J`: fast playlist listing without probing every item's streams.
+    pub async fn probe_playlist(
+        &self,
+        url: &str,
+        headers: &RequestHeaders,
+        cancel: &CancellationToken,
+    ) -> Result<PlaylistInfo> {
+        let (ctx, _cookies) = self.context_args(url, headers)?;
+        let mut base = self.base_args();
+        base.retain(|arg| arg != "--no-playlist");
+        let mut cmd = command(&self.exe);
+        cmd.env("PYTHONUTF8", "1")
+            .args(base)
+            .args(ctx)
+            .args([
+                "--flat-playlist",
+                "--yes-playlist",
+                "-J",
+                "--no-warnings",
+                "--",
+            ])
+            .arg(url)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| Error::Tool(format!("cannot start yt-dlp: {e}")))?;
+        let mut stdout = child.stdout.take().expect("piped");
+        let mut stderr = child.stderr.take().expect("piped");
+        let read = async {
+            let mut out = Vec::new();
+            let mut err = Vec::new();
+            let (a, b) = tokio::join!(stdout.read_to_end(&mut out), stderr.read_to_end(&mut err));
+            a?;
+            b?;
+            Ok::<_, std::io::Error>((out, err))
+        };
+        let (out, err) = tokio::select! {
+            r = read => r?,
+            _ = cancel.cancelled() => {
+                kill_tree(&mut child).await;
+                return Err(Error::Video("cancelled".into()));
+            }
+        };
+        let status = child.wait().await?;
+        if !status.success() {
+            return Err(failure(&String::from_utf8_lossy(&err)));
+        }
+        PlaylistInfo::parse(&out)
     }
 
     /// Download `format` of `url` to `<stem>.<ext>` with yt-dlp itself. Returns the file, or
@@ -453,6 +513,8 @@ mod tests {
     fn configures_video_postprocessing_for_supported_outputs() {
         let prefs = VideoPostprocess {
             embed_subtitles: true,
+            save_subtitles: true,
+            subtitle_format: SubtitleFormat::Srt,
             subtitle_languages: "id,en.*".into(),
             embed_metadata: true,
             embed_thumbnail: true,

@@ -11,9 +11,12 @@ use crate::filename::Category;
 use crate::queue::Queue;
 use crate::segment::{Segment, UNKNOWN_END};
 use crate::settings::Settings;
-use crate::types::{now, DownloadRecord, MediaSpec, RequestHeaders, Status};
+use crate::types::{
+    now, CategoryStat, DayStat, DownloadRecord, DownloadStats, HostStat, MediaSpec, RequestHeaders,
+    Status,
+};
 
-const SCHEMA_VERSION: i32 = 5;
+const SCHEMA_VERSION: i32 = 6;
 
 const MIGRATION_1: &str = r#"
 CREATE TABLE downloads (
@@ -79,6 +82,21 @@ CREATE TABLE queues (
 );
 "#;
 
+/// Keep-in-list pinning, source page URL, selective torrent files, and persistent download stats.
+const MIGRATION_6: &str = r#"
+ALTER TABLE downloads ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE downloads ADD COLUMN source_page TEXT;
+ALTER TABLE downloads ADD COLUMN torrent_files_json TEXT;
+CREATE TABLE download_stats (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    completed_at INTEGER NOT NULL,
+    bytes        INTEGER NOT NULL,
+    host         TEXT NOT NULL,
+    category     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_download_stats_time ON download_stats(completed_at);
+"#;
+
 #[derive(Debug)]
 pub struct Store {
     conn: Mutex<Connection>,
@@ -87,7 +105,7 @@ pub struct Store {
 const COLUMNS: &str = "id, url, final_url, filename, dir, save_path, total_size, downloaded, \
     status, resumable, etag, last_modified, mime, headers_json, category, connections, \
     speed_limit, checksum, error, position, created_at, updated_at, completed_at, error_code, \
-    media_json, queue_id, kind";
+    media_json, queue_id, kind, pinned, source_page, torrent_files_json";
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
@@ -138,6 +156,10 @@ impl Store {
         if version < 5 {
             conn.execute_batch(MIGRATION_5)?;
         }
+        if version < 6 {
+            conn.execute_batch(MIGRATION_6)?;
+            backfill_stats(&conn)?;
+        }
         if version < SCHEMA_VERSION {
             conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
@@ -155,7 +177,7 @@ impl Store {
         c.execute(
             &format!(
                 "INSERT INTO downloads ({COLUMNS}) VALUES \
-                 (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27)"
+                 (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30)"
             ),
             params![
                 r.id,
@@ -185,6 +207,9 @@ impl Store {
                 encode_media(&r.media)?,
                 r.queue,
                 r.kind.as_str(),
+                r.pinned,
+                r.source_page,
+                encode_torrent_files(&r.torrent_files)?,
             ],
         )?;
         Ok(())
@@ -198,7 +223,8 @@ impl Store {
              total_size=?7, downloaded=?8, status=?9, resumable=?10, etag=?11, last_modified=?12, \
              mime=?13, headers_json=?14, category=?15, connections=?16, speed_limit=?17, \
              checksum=?18, error=?19, position=?20, updated_at=?21, completed_at=?22, \
-             error_code=?23, media_json=?24, queue_id=?25 WHERE id=?1",
+             error_code=?23, media_json=?24, queue_id=?25, pinned=?26, source_page=?27, \
+             torrent_files_json=?28 WHERE id=?1",
             params![
                 r.id,
                 r.url,
@@ -225,6 +251,9 @@ impl Store {
                 r.error_code,
                 encode_media(&r.media)?,
                 r.queue,
+                r.pinned,
+                r.source_page,
+                encode_torrent_files(&r.torrent_files)?,
             ],
         )?;
         Ok(())
@@ -273,6 +302,163 @@ impl Store {
             params![id, limit.map(|l| l as i64), now()],
         )?;
         Ok(())
+    }
+
+    pub fn set_pinned(&self, id: &str, pinned: bool) -> Result<()> {
+        self.conn().execute(
+            "UPDATE downloads SET pinned=?2, updated_at=?3 WHERE id=?1",
+            params![id, pinned, now()],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_location(&self, id: &str, dir: &Path, save_path: &Path) -> Result<()> {
+        self.conn().execute(
+            "UPDATE downloads SET dir=?2, save_path=?3, updated_at=?4 WHERE id=?1",
+            params![id, path_str(dir), path_str(save_path), now()],
+        )?;
+        Ok(())
+    }
+
+    /// Delete non-pinned completed rows finished before `cutoff_unix`, returning their ids.
+    pub fn cleanup_completed_older_than(&self, cutoff_unix: i64) -> Result<Vec<String>> {
+        let mut c = self.conn();
+        let tx = c.transaction()?;
+        let ids: Vec<String> = {
+            let mut st = tx.prepare(
+                "SELECT id FROM downloads WHERE status='completed' AND pinned=0 \
+                 AND COALESCE(completed_at, updated_at) < ?1",
+            )?;
+            let rows = st.query_map([cutoff_unix], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        if !ids.is_empty() {
+            tx.execute(
+                "DELETE FROM downloads WHERE status='completed' AND pinned=0 \
+                 AND COALESCE(completed_at, updated_at) < ?1",
+                [cutoff_unix],
+            )?;
+        }
+        tx.commit()?;
+        Ok(ids)
+    }
+
+    pub fn record_stat(
+        &self,
+        completed_at: i64,
+        bytes: u64,
+        url: &str,
+        category: Category,
+    ) -> Result<()> {
+        self.conn().execute(
+            "INSERT INTO download_stats (completed_at, bytes, host, category) VALUES (?1, ?2, ?3, ?4)",
+            params![completed_at, bytes as i64, host_from_url(url), category.as_str()],
+        )?;
+        Ok(())
+    }
+
+    pub fn clear_stats(&self) -> Result<()> {
+        self.conn().execute("DELETE FROM download_stats", [])?;
+        Ok(())
+    }
+
+    pub fn stats(&self, now_unix: i64) -> Result<DownloadStats> {
+        let c = self.conn();
+        let day_secs = 86_400;
+        let today_start = now_unix - (now_unix.rem_euclid(day_secs));
+        let week_start = now_unix - 7 * day_secs;
+        let month_start = now_unix - 30 * day_secs;
+
+        let range = |since: i64| -> rusqlite::Result<(u64, u64)> {
+            c.query_row(
+                "SELECT COALESCE(SUM(bytes), 0), COUNT(*) FROM download_stats WHERE completed_at >= ?1",
+                [since],
+                |r| Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)? as u64)),
+            )
+        };
+        let (today_bytes, today_count) = range(today_start)?;
+        let (week_bytes, week_count) = range(week_start)?;
+        let (month_bytes, month_count) = range(month_start)?;
+        let (total_bytes, total_count) = c.query_row(
+            "SELECT COALESCE(SUM(bytes), 0), COUNT(*) FROM download_stats",
+            [],
+            |r| Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)? as u64)),
+        )?;
+
+        let mut daily_map: HashMap<String, (u64, u64)> = HashMap::new();
+        {
+            let mut st = c.prepare(
+                "SELECT strftime('%Y-%m-%d', completed_at, 'unixepoch') AS d, \
+                        COALESCE(SUM(bytes), 0), COUNT(*) \
+                 FROM download_stats WHERE completed_at >= ?1 GROUP BY d ORDER BY d",
+            )?;
+            let rows = st.query_map([today_start - 29 * day_secs], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)? as u64,
+                    r.get::<_, i64>(2)? as u64,
+                ))
+            })?;
+            for row in rows {
+                let (d, b, cnt) = row?;
+                daily_map.insert(d, (b, cnt));
+            }
+        }
+        let mut daily = Vec::with_capacity(30);
+        for offset in (0..30).rev() {
+            let ts = today_start - offset * day_secs;
+            let day: String =
+                c.query_row("SELECT strftime('%Y-%m-%d', ?1, 'unixepoch')", [ts], |r| {
+                    r.get(0)
+                })?;
+            let (bytes, count) = daily_map.remove(&day).unwrap_or((0, 0));
+            daily.push(DayStat { day, bytes, count });
+        }
+
+        let top_hosts: Vec<HostStat> = {
+            let mut st = c.prepare(
+                "SELECT host, COALESCE(SUM(bytes), 0) AS b, COUNT(*) \
+                 FROM download_stats WHERE host != '' \
+                 GROUP BY host ORDER BY b DESC, COUNT(*) DESC LIMIT 10",
+            )?;
+            let rows = st.query_map([], |r| {
+                Ok(HostStat {
+                    host: r.get(0)?,
+                    bytes: r.get::<_, i64>(1)? as u64,
+                    count: r.get::<_, i64>(2)? as u64,
+                })
+            })?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+
+        let categories: Vec<CategoryStat> = {
+            let mut st = c.prepare(
+                "SELECT category, COALESCE(SUM(bytes), 0) AS b, COUNT(*) \
+                 FROM download_stats GROUP BY category ORDER BY b DESC",
+            )?;
+            let rows = st.query_map([], |r| {
+                Ok(CategoryStat {
+                    category: Category::parse(&r.get::<_, String>(0)?),
+                    bytes: r.get::<_, i64>(1)? as u64,
+                    count: r.get::<_, i64>(2)? as u64,
+                })
+            })?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+
+        Ok(DownloadStats {
+            today_bytes,
+            today_count,
+            week_bytes,
+            week_count,
+            month_bytes,
+            month_count,
+            total_bytes,
+            total_count,
+            daily,
+            top_hosts,
+            categories,
+        })
     }
 
     pub fn get(&self, id: &str) -> Result<Option<DownloadRecord>> {
@@ -534,6 +720,40 @@ fn encode_media(m: &Option<MediaSpec>) -> Result<Option<String>> {
     Ok(m.as_ref().map(serde_json::to_string).transpose()?)
 }
 
+fn encode_torrent_files(files: &Option<Vec<usize>>) -> Result<Option<String>> {
+    Ok(files.as_ref().map(serde_json::to_string).transpose()?)
+}
+
+fn host_from_url(url: &str) -> String {
+    if url.starts_with("magnet:") {
+        return "BitTorrent".into();
+    }
+    reqwest::Url::parse(url)
+        .ok()
+        .and_then(|u| {
+            u.host_str()
+                .map(|h| h.trim_start_matches("www.").to_ascii_lowercase())
+        })
+        .unwrap_or_default()
+}
+
+fn backfill_stats(conn: &Connection) -> Result<()> {
+    let mut st = conn.prepare(
+        "SELECT COALESCE(completed_at, updated_at), COALESCE(total_size, downloaded), url, category \
+         FROM downloads WHERE status='completed'",
+    )?;
+    let rows: Vec<(i64, i64, String, String)> = st
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (completed_at, bytes, url, category) in rows {
+        conn.execute(
+            "INSERT INTO download_stats (completed_at, bytes, host, category) VALUES (?1, ?2, ?3, ?4)",
+            params![completed_at, bytes.max(0), host_from_url(&url), category],
+        )?;
+    }
+    Ok(())
+}
+
 fn path_str(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
@@ -579,6 +799,11 @@ fn row_to_record(r: &Row<'_>) -> rusqlite::Result<DownloadRecord> {
             .and_then(|m| serde_json::from_str(&m).ok()),
         queue: r.get(25)?,
         kind: crate::types::Kind::parse(&r.get::<_, String>(26)?),
+        pinned: r.get(27)?,
+        source_page: r.get(28)?,
+        torrent_files: r
+            .get::<_, Option<String>>(29)?
+            .and_then(|v| serde_json::from_str(&v).ok()),
     })
 }
 
@@ -618,6 +843,9 @@ mod tests {
             media: None,
             queue: "main".into(),
             kind: crate::types::Kind::Http,
+            pinned: false,
+            source_page: None,
+            torrent_files: None,
         }
     }
 
@@ -739,5 +967,36 @@ mod tests {
         std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o755)).unwrap();
         Store::open(&shared.join("cli.db")).unwrap();
         assert_eq!(mode(&shared), 0o755, "existing folders are not changed");
+    }
+
+    #[test]
+    fn pins_cleanup_and_records_stats() {
+        let s = Store::open_in_memory().unwrap();
+        let mut old_unpinned = record("old1");
+        old_unpinned.status = Status::Completed;
+        old_unpinned.completed_at = Some(1_000);
+        s.insert(&old_unpinned).unwrap();
+
+        let mut old_pinned = record("old2");
+        old_pinned.status = Status::Completed;
+        old_pinned.completed_at = Some(1_000);
+        old_pinned.pinned = true;
+        s.insert(&old_pinned).unwrap();
+
+        let removed = s.cleanup_completed_older_than(5_000).unwrap();
+        assert_eq!(removed, ["old1"]);
+        assert!(s.get("old1").unwrap().is_none());
+        assert!(s.get("old2").unwrap().is_some());
+
+        let t = 1_750_000_000;
+        s.record_stat(t, 500, "https://www.github.com/a/b.zip", Category::Archive)
+            .unwrap();
+        let st = s.stats(t + 10).unwrap();
+        assert_eq!(st.today_bytes, 500);
+        assert_eq!(st.total_count, 1);
+        assert_eq!(st.top_hosts[0].host, "github.com");
+        assert_eq!(st.daily.len(), 30);
+        s.clear_stats().unwrap();
+        assert_eq!(s.stats(t + 10).unwrap().total_count, 0);
     }
 }

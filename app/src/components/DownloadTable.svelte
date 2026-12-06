@@ -243,6 +243,19 @@
     app.tools = selectedDownloads().filter((x) => x.status === "completed");
   }
 
+  function moveFolderSelected() {
+    const ids = selectedDownloads().filter((x) => x.status === "completed").map((x) => x.id);
+    if (!ids.length) return;
+    void run(async () => {
+      const n = await api.moveDownloadFolder(ids);
+      if (n > 0) app.notice = `${n} ${t("notice.moved")}`;
+    });
+  }
+
+  function extractZip(d: DownloadInfo) {
+    void run(() => api.runTool([d.id], { type: "extract" }));
+  }
+
   function moveTo(queue: string) {
     const ids = [...app.selection];
     menu = null;
@@ -321,7 +334,9 @@
         <div role="gridcell" class="c-tile"><FileTile category={d.category} /></div>
         <div class="name" role="gridcell" title={d.url}>
           <span class="ellipsis file">{name(d)}</span>
-          <span class="ellipsis faint sub">{kindLabel(d) ? `${kindLabel(d)} · ` : ""}{host ? `${host} · ` : ""}{t(`cat.${d.category}` as Key)}{d.media?.height ? ` · ${d.media.height}p` : ""}</span>
+          <span class="ellipsis faint sub">
+            {#if d.fileMissing}<span class="missing-tag">{t("st.fileMissing")}</span> · {/if}{#if d.pinned}<span class="pin-tag">{t("st.pinned")}</span> · {/if}{kindLabel(d) ? `${kindLabel(d)} · ` : ""}{host ? `${host} · ` : ""}{t(`cat.${d.category}` as Key)}{d.media?.height ? ` · ${d.media.height}p` : ""}
+          </span>
         </div>
         <div role="gridcell" class="r num">{d.totalSize === null ? "—" : fmt.bytes(d.totalSize)}</div>
         <div role="gridcell" class="st" title={errorText(d.errorCode) ?? d.error ?? ""}>
@@ -392,6 +407,7 @@
       <button role="menuitem" onclick={() => ((menu = null), void pauseSelected())}><Icon name="pause" />{t("act.pause")}</button>
       {#if selectedDownloads().some((x) => x.status === "completed")}
         <button role="menuitem" onclick={() => ((menu = null), openTools())}><Icon name="wrench" />{t("tools.title")}…</button>
+        <button role="menuitem" onclick={() => ((menu = null), moveFolderSelected())}><Icon name="folder" />{t("act.moveFolder")}</button>
       {/if}
       {@render queueItems()}
       <hr />
@@ -417,10 +433,17 @@
         <button role="menuitem" onclick={() => act((d) => beginRefresh(d))}><Icon name="link" />{t("refresh.fromBrowser")}</button>
       {/if}
       {#if d.status === "failed" || d.status === "paused" || d.status === "completed"}
-        <button role="menuitem" onclick={() => act((d) => api.restart(d.id))}><Icon name="refresh" />{t("act.restart")}</button>
+        <button role="menuitem" onclick={() => act((d) => api.restart(d.id))}><Icon name="refresh" />{d.status === "completed" ? t("act.downloadAgain") : t("act.restart")}</button>
       {/if}
       {#if d.status === "completed"}
-        <button role="menuitem" onclick={() => ((menu = null), openTools())}><Icon name="wrench" />{t("tools.title")}…</button>
+        <button role="menuitem" onclick={() => act((d) => api.setPinned(d.id, !d.pinned))}><Icon name="completed" />{d.pinned ? t("act.unpin") : t("act.pin")}</button>
+        {#if !d.fileMissing}
+          <button role="menuitem" onclick={() => ((menu = null), moveFolderSelected())}><Icon name="folder" />{t("act.moveFolder")}</button>
+          {#if d.filename.toLowerCase().endsWith(".zip")}
+            <button role="menuitem" onclick={() => ((menu = null), extractZip(d))}><Icon name="archive" />{t("act.extractHere")}</button>
+          {/if}
+          <button role="menuitem" onclick={() => ((menu = null), openTools())}><Icon name="wrench" />{t("tools.title")}…</button>
+        {/if}
       {/if}
       {@render queueItems()}
       <hr />
@@ -695,5 +718,13 @@
   .menuhead {
     padding: 6px 10px 4px;
     font-size: 11.5px;
+  }
+  .missing-tag {
+    color: var(--warning);
+    font-weight: 500;
+  }
+  .pin-tag {
+    color: var(--accent);
+    font-weight: 500;
   }
 </style>

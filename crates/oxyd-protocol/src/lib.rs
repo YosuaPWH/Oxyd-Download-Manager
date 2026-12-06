@@ -131,7 +131,30 @@ pub enum Message {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         capture_settings: Option<serde_json::Value>,
     },
+    /// Local CLI / MCP control command sent to the running desktop app (opt-in in Settings).
+    Control(ControlRequest),
+    ControlReply(ControlReply),
     Ack(Ack),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ControlRequest {
+    pub id: String,
+    pub action: String,
+    #[serde(default)]
+    pub params: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ControlReply {
+    pub id: String,
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -295,6 +318,8 @@ impl Message {
             Message::ProbeVideo(p) => &p.id,
             Message::VideoInfo(v) => &v.id,
             Message::AddVideo(a) => &a.id,
+            Message::Control(c) => &c.id,
+            Message::ControlReply(r) => &r.id,
             Message::Ack(a) => &a.id,
             Message::Ping(_) | Message::Pong { .. } => "",
         }

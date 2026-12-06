@@ -19,6 +19,20 @@ function host(url: string): string | null {
   }
 }
 
+/**
+ * Sites known to challenge or lock accounts when an automated tool probes a page with
+ * session cookies. Probe these pages without cookies so browsing stays safe.
+ */
+export const NO_PROBE_COOKIE_SITES = [
+  "instagram.com", "facebook.com", "fb.watch", "linkedin.com",
+  "threads.net", "threads.com", "hotstar.com", "netflix.com", "primevideo.com",
+];
+
+export function shouldOmitProbeCookies(url: string): boolean {
+  const h = host(url);
+  return !!h && NO_PROBE_COOKIE_SITES.some((s) => h === s || h.endsWith(`.${s}`));
+}
+
 export function isVideoSite(url: string): boolean {
   const h = host(url);
   return !!h && VIDEO_SITES.some((s) => h === s || h.endsWith(`.${s}`));

@@ -20,7 +20,8 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-pub use info::{Choice, ChoiceKind, Info};
+use crate::settings::PreferredCodec;
+pub use info::{Choice, ChoiceKind, Info, PlaylistEntry, PlaylistInfo};
 pub use tools::{Tool, ToolStatus, Tools};
 
 /// How long a page read by yt-dlp is reused (its stream links expire after a few hours).
@@ -41,8 +42,22 @@ pub struct VideoProbe {
     pub choices: Vec<Choice>,
 }
 
+/// A playlist as offered to the user before enqueuing selected entries.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistProbe {
+    pub page_url: String,
+    pub title: String,
+    pub uploader: Option<String>,
+    pub entries: Vec<PlaylistEntry>,
+}
+
 impl VideoProbe {
     pub fn new(page_url: &str, info: &Info) -> Self {
+        Self::new_with_codec(page_url, info, PreferredCodec::Auto)
+    }
+
+    pub fn new_with_codec(page_url: &str, info: &Info, preferred: PreferredCodec) -> Self {
         VideoProbe {
             page_url: page_url.to_string(),
             title: info
@@ -57,7 +72,7 @@ impl VideoProbe {
             choices: if info.is_live() {
                 vec![]
             } else {
-                info::choices(info)
+                info::choices_with_codec(info, preferred)
             },
         }
     }

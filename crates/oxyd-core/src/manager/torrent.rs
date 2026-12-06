@@ -32,6 +32,12 @@ mod enabled {
     const STALL: Duration = Duration::from_secs(180);
 
     impl Manager {
+        /// Inspect a `.torrent` file or magnet link and return its metadata + file list.
+        pub async fn probe_torrent(&self, url: &str) -> Result<crate::torrent::Meta> {
+            let engine = self.torrent_engine().await?;
+            engine.inspect(url, self.torrent_peers()).await
+        }
+
         async fn torrent_engine(&self) -> Result<&Engine> {
             self.torrents
                 .get_or_try_init(|| async {
@@ -69,7 +75,16 @@ mod enabled {
             };
             rec.filename = meta.name.clone();
             rec.save_path = meta.content_path(&rec.dir);
-            rec.total_size = Some(meta.total_size);
+            let selected_size = match &rec.torrent_files {
+                Some(indices) if !indices.is_empty() => meta
+                    .file_list
+                    .iter()
+                    .filter(|f| indices.contains(&f.index))
+                    .map(|f| f.size)
+                    .sum(),
+                _ => meta.total_size,
+            };
+            rec.total_size = Some(selected_size);
             rec.category = if meta.files == 1 {
                 Category::from_name(&rec.filename)
             } else {
@@ -77,18 +92,19 @@ mod enabled {
             };
             rec.resumable = true;
             if let Some(avail) = crate::writer::available_space(&rec.dir) {
-                if meta.total_size.saturating_sub(rec.downloaded) > avail {
+                if selected_size.saturating_sub(rec.downloaded) > avail {
                     return Err(Error::DiskFull {
-                        needed: meta.total_size,
+                        needed: selected_size,
                         available: avail,
                     });
                 }
             }
             std::fs::create_dir_all(&rec.dir)?;
 
+            let extra_trackers = self.settings().extra_trackers;
             let torrent = tokio::select! {
                 _ = ctx.cancel.cancelled() => return Ok(false),
-                r = engine.add(&rec.url, &meta, &rec.dir, peers) => r?,
+                r = engine.add(&rec.url, &meta, &rec.dir, peers, rec.torrent_files.clone(), extra_trackers) => r?,
             };
             rec.status = Status::Downloading;
             if let Err(error) = self.save_task(rec, true) {
@@ -176,7 +192,7 @@ mod enabled {
             {
                 return Ok(false);
             }
-            rec.downloaded = meta.total_size;
+            rec.downloaded = selected_size;
             rec.status = Status::Completed;
             rec.completed_at = Some(now());
             rec.headers = RequestHeaders::default();

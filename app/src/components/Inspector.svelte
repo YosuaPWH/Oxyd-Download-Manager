@@ -174,6 +174,15 @@
           <dd title={d.savePath}>{d.savePath || d.dir}</dd>
           <dt>{t("detail.url")}</dt>
           <dd class="ellipsis" title={d.finalUrl ?? d.url}>{d.url}</dd>
+          {#if d.sourcePage}
+            <dt>{t("insp.sourcePage")}</dt>
+            <dd class="source-row">
+              <span class="ellipsis" title={d.sourcePage}>{d.sourcePage}</span>
+              <button class="tiny" onclick={() => d.sourcePage && run(() => api.openExternalUrl(d.sourcePage!))}>
+                {t("act.openPage")}
+              </button>
+            </dd>
+          {/if}
           <dt>{t("insp.source")}</dt>
           <dd>{d.kind === "torrent" ? "BitTorrent" : hostOf(d) || "—"} · {t(`cat.${d.category}` as Key)}</dd>
           {#if app.queues.length > 1}
@@ -417,6 +426,18 @@
   }
   .bad {
     color: var(--negative);
+  }
+  .source-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .source-row .tiny {
+    flex: none;
+    height: 22px;
+    padding: 0 8px;
+    font-size: 11.5px;
   }
   .forms {
     display: flex;

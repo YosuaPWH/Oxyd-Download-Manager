@@ -50,16 +50,27 @@ impl Target {
                 "the link names a folder, not a file".into(),
             ));
         }
+        let user = Some(decode(u.username()))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "anonymous".into());
+        let password = u
+            .password()
+            .map(decode)
+            .unwrap_or_else(|| "anonymous@".into());
+        // Reject CR, LF and NUL to prevent FTP control-channel command injection.
+        if [&user, &password, &path]
+            .iter()
+            .any(|field| field.bytes().any(|b| matches!(b, b'\r' | b'\n' | b'\0')))
+        {
+            return Err(Error::InvalidUrl(
+                "FTP URL contains invalid control characters".into(),
+            ));
+        }
         Ok(Target {
             host,
             port: u.port().unwrap_or(21),
-            user: Some(decode(u.username()))
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "anonymous".into()),
-            password: u
-                .password()
-                .map(decode)
-                .unwrap_or_else(|| "anonymous@".into()),
+            user,
+            password,
             path,
         })
     }
@@ -287,6 +298,8 @@ mod tests {
         assert_eq!((t.port, t.user.as_str()), (21, "anonymous"));
         assert!(Target::parse("ftp://ftp.example.org/pub/").is_err());
         assert!(Target::parse("https://example.org/a.zip").is_err());
+        assert!(Target::parse("ftp://user%0d%0aQUIT@ftp.example.org/a.zip").is_err());
+        assert!(Target::parse("ftp://ftp.example.org/a%0d%0aDELE%20x.zip").is_err());
     }
 
     #[test]

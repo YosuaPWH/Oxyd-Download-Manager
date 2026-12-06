@@ -73,8 +73,16 @@ pub(crate) async fn run(
             }
         }
     }
+    let target_muxer = muxer(container);
+    if matches!(target_muxer, "mp4" | "mov") {
+        // Pin movie_timescale so ffmpeg 9.1+ does not emit 64-bit edit lists that break
+        // audio playback in QuickTime and Apple players on longer files.
+        for a in ["-movie_timescale", "1000", "-movflags", "+faststart"] {
+            args.push(a.into());
+        }
+    }
     args.push("-f".into());
-    args.push(muxer(container).into());
+    args.push(target_muxer.into());
     args.push(out.into());
 
     let mut child = command(ffmpeg)

@@ -4075,6 +4075,9 @@ dependencies = [
  "clap",
  "indicatif",
  "oxyd-core",
+ "oxyd-protocol",
+ "serde",
+ "serde_json",
  "tokio",
  "tracing-subscriber",
 ]

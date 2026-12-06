@@ -26,7 +26,9 @@ use crate::queue::{Queue, MAIN_QUEUE};
 use crate::segment::{self, Segment};
 use crate::settings::{DuplicatePolicy, Settings};
 use crate::store::Store;
-use crate::types::{now, DownloadInfo, DownloadRecord, Kind, NewDownload, RequestHeaders, Status};
+use crate::types::{
+    now, DownloadInfo, DownloadRecord, DownloadStats, Kind, NewDownload, RequestHeaders, Status,
+};
 use crate::writer::{self, SharedFile};
 
 const TICK: Duration = Duration::from_millis(250);
@@ -308,6 +310,7 @@ impl Manager {
                     segments,
                     retry_at: None,
                     detail: h.detail.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                    file_missing: false,
                 }
             }
             None => {
@@ -320,6 +323,7 @@ impl Manager {
                 } else {
                     saved(&record.id)
                 };
+                let file_missing = is_file_missing(&record);
                 DownloadInfo {
                     record,
                     speed: 0,
@@ -328,6 +332,7 @@ impl Manager {
                     segments,
                     retry_at,
                     detail: None,
+                    file_missing,
                 }
             }
         }
@@ -424,7 +429,7 @@ impl Manager {
             .map(filename::sanitize)
             .unwrap_or_default();
         let category = Category::from_name(&filename);
-        let dir = match new.dir {
+        let mut dir = match new.dir {
             Some(d) if !d.as_os_str().is_empty() => d,
             // A fresh HTTP or FTP download without a name can pick its category after probing.
             _ if s.category_folders
@@ -436,6 +441,15 @@ impl Manager {
             }
             _ => s.download_directory_for(&filename),
         };
+        if new.own_folder && !filename.is_empty() && !dir.as_os_str().is_empty() {
+            let folder = Path::new(&filename)
+                .file_stem()
+                .map(|s| filename::sanitize(&s.to_string_lossy()))
+                .filter(|s| !s.is_empty());
+            if let Some(folder) = folder {
+                dir = dir.join(folder);
+            }
+        }
         let policy = new.on_conflict.unwrap_or(s.duplicate_policy);
         let save_path = if filename.is_empty() {
             PathBuf::new()
@@ -446,6 +460,10 @@ impl Manager {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or(filename);
+        let source_page = new
+            .source_page
+            .or_else(|| new.headers.referer.clone())
+            .filter(|p| !p.trim().is_empty());
         let ts = now();
         let rec = DownloadRecord {
             id,
@@ -489,6 +507,9 @@ impl Manager {
             }),
             queue,
             kind,
+            pinned: false,
+            source_page,
+            torrent_files: new.torrent_files.filter(|f| !f.is_empty()),
         };
         self.store.insert(&rec)?;
         let info = self.info(rec);
@@ -675,14 +696,76 @@ impl Manager {
         Ok(())
     }
 
-    /// Remove every completed download from the list (files stay on disk). Returns how
-    /// many were removed.
+    /// Remove every non-pinned completed download from the list (files stay on disk).
+    /// Returns how many were removed.
     pub fn clear_completed(&self) -> Result<usize> {
-        let done = self.store.list_by_status(&[Status::Completed])?;
+        let done: Vec<DownloadRecord> = self
+            .store
+            .list_by_status(&[Status::Completed])?
+            .into_iter()
+            .filter(|r| !r.pinned)
+            .collect();
         for r in &done {
             self.purge(r, false);
         }
         Ok(done.len())
+    }
+
+    /// Pin or unpin a download so "Clear finished" and automatic cleanup leave it in the list.
+    pub fn set_pinned(&self, id: &str, pinned: bool) -> Result<DownloadInfo> {
+        let _ = self.record(id)?;
+        self.store.set_pinned(id, pinned)?;
+        let info = self.info(self.record(id)?);
+        self.emit(Event::Updated {
+            download: Box::new(info.clone()),
+        });
+        Ok(info)
+    }
+
+    /// Move finished downloads' files to `target_dir` and update their persisted paths.
+    pub fn move_download_folder(&self, ids: &[String], target_dir: PathBuf) -> Result<u32> {
+        std::fs::create_dir_all(&target_dir)?;
+        let mut moved = 0u32;
+        for id in ids {
+            let r = self.record(id)?;
+            if r.status != Status::Completed || !r.save_path.exists() {
+                continue;
+            }
+            if r.dir == target_dir {
+                continue;
+            }
+            let dest = filename::unique_path(&target_dir, &r.filename, &|_| false);
+            move_entry(&r.save_path, &dest)?;
+            self.store.set_location(id, &target_dir, &dest)?;
+            let info = self.info(self.record(id)?);
+            self.emit(Event::Updated {
+                download: Box::new(info),
+            });
+            moved += 1;
+        }
+        Ok(moved)
+    }
+
+    /// Remove non-pinned completed rows older than `settings.auto_cleanup_days` (files stay).
+    pub fn cleanup_old_completed(&self) -> Result<usize> {
+        let days = self.settings().auto_cleanup_days;
+        if days == 0 {
+            return Ok(0);
+        }
+        let cutoff = now().saturating_sub(i64::from(days) * 86_400);
+        let ids = self.store.cleanup_completed_older_than(cutoff)?;
+        for id in &ids {
+            self.emit(Event::Removed { id: id.clone() });
+        }
+        Ok(ids.len())
+    }
+
+    pub fn stats(&self) -> Result<DownloadStats> {
+        self.store.stats(now())
+    }
+
+    pub fn clear_stats(&self) -> Result<()> {
+        self.store.clear_stats()
     }
 
     fn purge(&self, r: &DownloadRecord, delete_file: bool) {
@@ -1124,6 +1207,17 @@ impl Manager {
             }
             Outcome::Completed(r) => {
                 self.clear_retry(id);
+                if self.settings().use_server_time {
+                    if let Some(lm) = r.last_modified.as_deref() {
+                        apply_server_time(&r.save_path, lm);
+                    }
+                }
+                let _ = self.store.record_stat(
+                    r.completed_at.unwrap_or_else(now),
+                    r.total_size.unwrap_or(r.downloaded),
+                    &r.url,
+                    r.category,
+                );
                 let info = self.info(r);
                 self.emit(Event::Completed {
                     download: Box::new(info.clone()),
@@ -1552,6 +1646,107 @@ fn reset_progress(store: &Store, r: &mut DownloadRecord) -> Result<()> {
     Ok(())
 }
 
+/// True when a completed download's file was moved or deleted while its parent folder
+/// still exists (so an unplugged external drive is not falsely marked missing).
+fn is_file_missing(r: &DownloadRecord) -> bool {
+    r.status == Status::Completed
+        && !r.save_path.as_os_str().is_empty()
+        && r.save_path.parent().is_some_and(Path::exists)
+        && !r.save_path.exists()
+}
+
+fn move_entry(src: &Path, dst: &Path) -> std::io::Result<()> {
+    match std::fs::rename(src, dst) {
+        Ok(()) => Ok(()),
+        Err(_) => {
+            if src.is_dir() {
+                copy_dir_all(src, dst)?;
+                std::fs::remove_dir_all(src)?;
+            } else {
+                std::fs::copy(src, dst)?;
+                std::fs::remove_file(src)?;
+            }
+            Ok(())
+        }
+    }
+}
+
+fn copy_dir_all(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let to = dst.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir_all(&entry.path(), &to)?;
+        } else {
+            std::fs::copy(entry.path(), &to)?;
+        }
+    }
+    Ok(())
+}
+
+/// Parse an HTTP `Last-Modified` header (`IMF-fixdate`, e.g. `Sun, 06 Nov 1994 08:49:37 GMT`)
+/// into a `SystemTime`.
+fn parse_http_date(header: &str) -> Option<std::time::SystemTime> {
+    let parts: Vec<&str> = header.split_whitespace().collect();
+    // IMF-fixdate: ["Sun,", "06", "Nov", "1994", "08:49:37", "GMT"]
+    let (day_str, mon_str, year_str, time_str) = match parts.as_slice() {
+        [_, d, m, y, t, "GMT"] => (*d, *m, *y, *t),
+        _ => return None,
+    };
+    let day: i64 = day_str.parse().ok()?;
+    let year: i64 = year_str.parse().ok()?;
+    let month: i64 = match mon_str {
+        "Jan" => 1,
+        "Feb" => 2,
+        "Mar" => 3,
+        "Apr" => 4,
+        "May" => 5,
+        "Jun" => 6,
+        "Jul" => 7,
+        "Aug" => 8,
+        "Sep" => 9,
+        "Oct" => 10,
+        "Nov" => 11,
+        "Dec" => 12,
+        _ => return None,
+    };
+    let mut hms = time_str.split(':');
+    let hour: i64 = hms.next()?.parse().ok()?;
+    let min: i64 = hms.next()?.parse().ok()?;
+    let sec: i64 = hms.next()?.parse().ok()?;
+    if !(1..=31).contains(&day)
+        || !(1970..=9999).contains(&year)
+        || !(0..24).contains(&hour)
+        || !(0..60).contains(&min)
+        || !(0..=60).contains(&sec)
+    {
+        return None;
+    }
+    // Howard Hinnant's civil-from-days inverse (UTC days since 1970-01-01).
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let m = month + if month > 2 { -3 } else { 9 };
+    let doy = (153 * m + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    let secs = days * 86_400 + hour * 3600 + min * 60 + sec;
+    if secs < 0 {
+        return None;
+    }
+    Some(std::time::UNIX_EPOCH + Duration::from_secs(secs as u64))
+}
+
+fn apply_server_time(path: &Path, last_modified: &str) {
+    let Some(mtime) = parse_http_date(last_modified) else {
+        return;
+    };
+    if let Ok(file) = std::fs::OpenOptions::new().write(true).open(path) {
+        let _ = file.set_modified(mtime);
+    }
+}
+
 #[allow(dead_code)]
 fn _assert_send_sync() {
     fn is<T: Send + Sync>() {}
@@ -1561,6 +1756,8 @@ fn _assert_send_sync() {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn base_name_key_ignores_duplicate_counter() {
         assert_eq!(super::base_name_key("Setup (2).EXE"), "setup.exe");
@@ -1571,5 +1768,13 @@ mod tests {
             "notes (draft).txt"
         );
         assert_eq!(super::base_name_key("x ().zip"), "x ().zip");
+    }
+
+    #[test]
+    fn parses_imf_fixdate_timestamps() {
+        let t = parse_http_date("Sun, 06 Nov 1994 08:49:37 GMT").unwrap();
+        let secs = t.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        assert_eq!(secs, 784_111_777);
+        assert!(parse_http_date("not a date").is_none());
     }
 }

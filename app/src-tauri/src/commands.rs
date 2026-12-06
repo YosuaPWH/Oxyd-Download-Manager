@@ -5,10 +5,10 @@ use std::path::PathBuf;
 use oxyd_core::filename::{sanitize, Category};
 use oxyd_core::grabber::{GrabOptions, GrabResult};
 use oxyd_core::media::convert::ToolJob;
-use oxyd_core::media::{ChoiceKind, ToolStatus, VideoProbe};
+use oxyd_core::media::{ChoiceKind, PlaylistEntry, PlaylistProbe, ToolStatus, VideoProbe};
 use oxyd_core::{
-    DownloadInfo, DuplicatePolicy, Manager, MediaSpec, NewDownload, ProbeInfo, Queue,
-    RequestHeaders, Settings,
+    DownloadInfo, DownloadStats, DuplicatePolicy, Manager, MediaSpec, NewDownload, ProbeInfo,
+    Queue, RequestHeaders, Settings,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager as _, State};
@@ -163,8 +163,13 @@ pub async fn open_settings(app: AppHandle) -> Res<()> {
 }
 
 #[tauri::command]
-pub fn get_settings(state: State<'_, AppState>) -> Settings {
-    state.mgr.settings()
+pub fn get_settings(app: AppHandle, state: State<'_, AppState>) -> Settings {
+    let mut settings = state.mgr.settings();
+    // Follow the OS startup state so disabling Oxyd in Windows Task Manager is respected.
+    if let Ok(enabled) = app.autolaunch().is_enabled() {
+        settings.autostart = enabled;
+    }
+    settings
 }
 
 pub(crate) static SETTINGS_WRITES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -698,6 +703,139 @@ pub fn mini_open(app: AppHandle) -> bool {
 pub fn show_progress(app: AppHandle, state: State<'_, AppState>, id: String) -> Res<()> {
     let title = state.mgr.get(&id)?.record.filename;
     crate::open_progress(&app, &id, &title).map_err(|e| CmdError::other("window", e))
+}
+
+#[tauri::command]
+pub fn set_pinned(state: State<'_, AppState>, id: String, pinned: bool) -> Res<DownloadInfo> {
+    Ok(state.mgr.set_pinned(&id, pinned)?)
+}
+
+#[tauri::command]
+pub async fn move_download_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> Res<u32> {
+    let dialog = app.dialog().file();
+    let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_pick_folder())
+        .await
+        .map_err(|e| CmdError::other("dialog", e))?;
+    let Some(target) = picked.and_then(|p| p.into_path().ok()) else {
+        return Ok(0);
+    };
+    let mgr = state.mgr.clone();
+    tauri::async_runtime::spawn_blocking(move || mgr.move_download_folder(&ids, target))
+        .await
+        .map_err(|e| CmdError::other("io", e))?
+        .map_err(Into::into)
+}
+
+#[tauri::command]
+pub fn get_stats(state: State<'_, AppState>) -> Res<DownloadStats> {
+    Ok(state.mgr.stats()?)
+}
+
+#[tauri::command]
+pub fn clear_stats(state: State<'_, AppState>) -> Res<()> {
+    Ok(state.mgr.clear_stats()?)
+}
+
+#[tauri::command]
+pub async fn probe_playlist(state: State<'_, AppState>, url: String) -> Res<PlaylistProbe> {
+    Ok(state
+        .mgr
+        .probe_playlist(&url, &RequestHeaders::default())
+        .await?)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistAddOptions {
+    pub title: String,
+    pub entries: Vec<PlaylistEntry>,
+    /// `best`, `1080`, `720`, `480`, `360`, `audio`, or `mp3`.
+    pub preset: String,
+    pub dir: Option<PathBuf>,
+    pub queue: Option<String>,
+    pub start: bool,
+    pub subfolder: bool,
+    pub numbered: bool,
+}
+
+#[tauri::command]
+pub fn add_playlist(state: State<'_, AppState>, options: PlaylistAddOptions) -> Res<u32> {
+    let base_dir = options
+        .dir
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or_else(|| state.mgr.settings().download_dir);
+    let target_dir = if options.subfolder {
+        let sub = sanitize(&options.title);
+        if sub.is_empty() {
+            base_dir
+        } else {
+            base_dir.join(sub)
+        }
+    } else {
+        base_dir
+    };
+    let (format, height, container, mp3) = match options.preset.as_str() {
+        "mp3" => ("mp3".to_string(), None, "mp3".to_string(), true),
+        "audio" => ("audio".to_string(), None, "m4a".to_string(), false),
+        "1080" => ("max:1080".to_string(), Some(1080), "mp4".to_string(), false),
+        "720" => ("max:720".to_string(), Some(720), "mp4".to_string(), false),
+        "480" => ("max:480".to_string(), Some(480), "mp4".to_string(), false),
+        "360" => ("max:360".to_string(), Some(360), "mp4".to_string(), false),
+        _ => ("best".to_string(), None, "mp4".to_string(), false),
+    };
+    let width = options.entries.len().to_string().len().max(2);
+    let mut added = 0u32;
+    for (idx, entry) in options.entries.into_iter().enumerate() {
+        let title = if options.numbered {
+            format!("{:0width$} - {}", idx + 1, entry.title, width = width)
+        } else {
+            entry.title
+        };
+        let filename = oxyd_core::media::file_name(&title, &container);
+        state.mgr.add(NewDownload {
+            url: entry.url.clone(),
+            filename: Some(filename),
+            dir: Some(target_dir.clone()),
+            queue: options.queue.clone(),
+            start: options.start,
+            source_page: Some(entry.url),
+            media: Some(MediaSpec {
+                format: format.clone(),
+                height,
+                container: container.clone(),
+                mp3,
+                ..Default::default()
+            }),
+            ..Default::default()
+        })?;
+        added += 1;
+    }
+    Ok(added)
+}
+
+#[tauri::command]
+pub async fn probe_torrent(
+    state: State<'_, AppState>,
+    url: String,
+) -> Res<oxyd_core::torrent::Meta> {
+    Ok(state.mgr.probe_torrent(&url).await?)
+}
+
+/// Open an external http(s) URL such as a download's source page in the default browser.
+#[tauri::command]
+pub fn open_external_url(app: AppHandle, url: String) -> Res<()> {
+    let trimmed = url.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+        return Err(CmdError::other("open", "Only http(s) links can be opened."));
+    }
+    app.opener()
+        .open_url(trimmed, None::<&str>)
+        .map_err(|e| CmdError::other("open", e))
 }
 
 /// Bring the main window to the front (from the mini window).

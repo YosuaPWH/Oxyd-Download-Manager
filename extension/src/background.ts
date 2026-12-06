@@ -275,12 +275,12 @@ api.alarms.onAlarm.addListener(async (alarm) => {
 });
 
 api.runtime.onMessage.addListener((msg, sender, respond) => {
+  // Only this extension's own pages and content scripts may control the worker.
+  if (sender.id !== api.runtime.id) return false;
   if (msg?.type === "skip-next") {
     void armSkipNext().then(() => respond(true));
     return true; // respond asynchronously
   }
-  // Only this extension's own pages and content scripts send these.
-  if (sender.id !== api.runtime.id) return false;
   if (msg?.type === "capture-settings") {
     void effectiveSettings(msg.refresh === true).then(respond, () => respond(undefined));
     return true;

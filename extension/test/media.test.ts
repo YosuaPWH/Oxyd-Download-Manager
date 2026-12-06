@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addStream, classifyMedia, isVideoSite, postUrl, streamKey, streamLabel } from "../src/media.ts";
+import { addStream, classifyMedia, isVideoSite, postUrl, shouldOmitProbeCookies, streamKey, streamLabel } from "../src/media.ts";
 
 const MB = 1024 * 1024;
 
@@ -50,4 +50,14 @@ test("keeps one entry per stream", () => {
     label: "MP4",
     detail: "720p · 5.0 MB",
   });
+});
+
+test("omits probe cookies on account-locking social and streaming sites", () => {
+  assert.equal(shouldOmitProbeCookies("https://www.instagram.com/reel/abc/"), true);
+  assert.equal(shouldOmitProbeCookies("https://m.facebook.com/watch/?v=123"), true);
+  assert.equal(shouldOmitProbeCookies("https://www.linkedin.com/feed/update/1"), true);
+  assert.equal(shouldOmitProbeCookies("https://www.threads.net/@user/post/1"), true);
+  assert.equal(shouldOmitProbeCookies("https://www.netflix.com/watch/1"), true);
+  assert.equal(shouldOmitProbeCookies("https://www.youtube.com/watch?v=abc"), false);
+  assert.equal(shouldOmitProbeCookies("https://vimeo.com/12345"), false);
 });

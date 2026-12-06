@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::settings::PreferredCodec;
 use crate::types::RequestHeaders;
 
 /// Highest resolution offered (8K).
@@ -168,6 +169,94 @@ fn cookie_header(s: &str) -> Option<String> {
     (!pairs.is_empty()).then(|| pairs.join("; "))
 }
 
+/// One item inside a playlist returned by `yt-dlp --flat-playlist -J`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistEntry {
+    pub id: String,
+    pub title: String,
+    pub url: String,
+    pub duration: Option<f64>,
+}
+
+/// Playlist metadata returned by `yt-dlp --flat-playlist -J`.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistInfo {
+    pub title: String,
+    pub uploader: Option<String>,
+    pub entries: Vec<PlaylistEntry>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct RawPlaylist {
+    title: Option<String>,
+    uploader: Option<String>,
+    #[serde(rename = "_type")]
+    kind: Option<String>,
+    entries: Vec<RawPlaylistEntry>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct RawPlaylistEntry {
+    id: Option<String>,
+    title: Option<String>,
+    url: Option<String>,
+    webpage_url: Option<String>,
+    duration: Option<f64>,
+}
+
+impl PlaylistInfo {
+    pub fn parse(json: &[u8]) -> crate::Result<Self> {
+        let raw: RawPlaylist = serde_json::from_slice(json)?;
+        let entries: Vec<PlaylistEntry> = raw
+            .entries
+            .into_iter()
+            .enumerate()
+            .filter_map(|(idx, e)| {
+                let id = e.id.clone().unwrap_or_else(|| format!("{}", idx + 1));
+                let url = e
+                    .webpage_url
+                    .or(e.url)
+                    .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+                    .or_else(|| {
+                        e.id.as_deref()
+                            .filter(|v| {
+                                v.len() == 11
+                                    && v.chars()
+                                        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+                            })
+                            .map(|v| format!("https://www.youtube.com/watch?v={v}"))
+                    })?;
+                let title = e.title.filter(|t| {
+                    !t.trim().is_empty() && t != "[Deleted video]" && t != "[Private video]"
+                })?;
+                Some(PlaylistEntry {
+                    id,
+                    title,
+                    url,
+                    duration: e.duration,
+                })
+            })
+            .collect();
+        if entries.is_empty() && raw.kind.as_deref() != Some("playlist") {
+            return Err(crate::Error::Video(
+                "no playlist entries found on this page".into(),
+            ));
+        }
+        Ok(PlaylistInfo {
+            title: raw
+                .title
+                .filter(|t| !t.trim().is_empty())
+                .unwrap_or_else(|| "Playlist".into()),
+            uploader: raw.uploader,
+            entries,
+        })
+    }
+}
+
 impl Info {
     pub fn parse(json: &[u8]) -> crate::Result<Info> {
         let info: Info = serde_json::from_slice(json)?;
@@ -233,6 +322,21 @@ impl Choice {
             Some(rest) => (rest, true),
             None => (id, false),
         }
+    }
+}
+
+fn codec_rank_for(vcodec: Option<&str>, preferred: PreferredCodec) -> u8 {
+    let base = codec_rank(vcodec);
+    let matches_pref = match preferred {
+        PreferredCodec::Auto => false,
+        PreferredCodec::H264 => base == 0,
+        PreferredCodec::Av1 => base == 1,
+        PreferredCodec::Vp9 => base == 2,
+    };
+    if matches_pref {
+        0
+    } else {
+        base.saturating_add(1)
     }
 }
 
@@ -321,6 +425,11 @@ fn container_of(video: &Format, audio: Option<&Format>) -> String {
 
 /// The qualities to offer for `info`: one video per height (best first), then audio only.
 pub fn choices(info: &Info) -> Vec<Choice> {
+    choices_with_codec(info, PreferredCodec::Auto)
+}
+
+/// Like [`choices`], preferring `preferred` when multiple codecs share the same height.
+pub fn choices_with_codec(info: &Info, preferred: PreferredCodec) -> Vec<Choice> {
     let formats: Vec<&Format> = info
         .all_formats()
         .into_iter()
@@ -336,7 +445,7 @@ pub fn choices(info: &Info) -> Vec<Choice> {
         let key = |f: &Format| {
             (
                 f.hdr(),
-                codec_rank(f.vcodec.as_deref()),
+                codec_rank_for(f.vcodec.as_deref(), preferred),
                 // Plain files go through Oxyd's own engine, HLS through yt-dlp.
                 proto_rank(f),
                 // A file that already has its sound needs no merging.
@@ -448,9 +557,28 @@ fn abr_detail(name: &str, f: &Format) -> String {
 /// same kind of choice at the closest height not above `height` (some sites renumber their
 /// formats between visits). `best` is the first video.
 pub fn find_choice(info: &Info, id: &str, height: Option<u32>) -> Option<Choice> {
-    let list = choices(info);
+    find_choice_with_codec(info, id, height, PreferredCodec::Auto)
+}
+
+pub fn find_choice_with_codec(
+    info: &Info,
+    id: &str,
+    height: Option<u32>,
+    preferred: PreferredCodec,
+) -> Option<Choice> {
+    let list = choices_with_codec(info, preferred);
     if id == "best" {
         return list.into_iter().find(|c| c.kind == ChoiceKind::Video);
+    }
+    if id == "mp3" {
+        return list.into_iter().find(|c| c.container == "mp3");
+    }
+    if id == "audio" {
+        return list
+            .iter()
+            .find(|c| c.kind == ChoiceKind::Audio && c.container != "mp3")
+            .or_else(|| list.iter().find(|c| c.kind == ChoiceKind::Audio))
+            .cloned();
     }
     if let Some(c) = list.iter().find(|c| c.id == id) {
         return Some(c.clone());
@@ -573,5 +701,36 @@ mod tests {
         assert_eq!(list[0].container, "mp4");
         assert_eq!(list.last().unwrap().id, "mp3:0");
         assert!(Info::parse(br#"{"_type": "playlist", "entries": []}"#).is_err());
+    }
+
+    #[test]
+    fn preferred_codec_and_playlist_parsing() {
+        let info = Info::parse(YOUTUBE.as_bytes()).unwrap();
+        let vp9 = choices_with_codec(&info, PreferredCodec::Vp9);
+        assert_eq!(
+            vp9.iter().find(|c| c.height == Some(1080)).unwrap().id,
+            "248+251"
+        );
+
+        let pl = PlaylistInfo::parse(
+            br#"{
+                "_type": "playlist",
+                "title": "Rust Course",
+                "uploader": "Oxyd",
+                "entries": [
+                    {"id": "dQw4w9WgXcQ", "title": "Lesson 1", "duration": 120.0},
+                    {"id": "2", "title": "[Private video]", "url": "https://example.com/2"},
+                    {"id": "3", "title": "Lesson 2", "webpage_url": "https://example.com/v/3", "duration": 240.0}
+                ]
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(pl.title, "Rust Course");
+        assert_eq!(pl.entries.len(), 2);
+        assert_eq!(
+            pl.entries[0].url,
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+        );
+        assert_eq!(pl.entries[1].url, "https://example.com/v/3");
     }
 }

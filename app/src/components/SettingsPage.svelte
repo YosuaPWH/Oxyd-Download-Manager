@@ -7,7 +7,7 @@
   import { t, type Key } from "../lib/i18n.svelte";
   import { app, saveSettings } from "../lib/store.svelte";
   import mark from "../../src-tauri/icons/source.svg";
-  import { ACCENTS, type Category, type Queue, type Settings, type ToolStatus, type UpdateInfo, type UpdateProgress } from "../lib/types";
+  import { ACCENTS, type Category, type DownloadStats, type Queue, type Settings, type ToolStatus, type UpdateInfo, type UpdateProgress } from "../lib/types";
 
   import Icon from "./Icon.svelte";
   import QueueDialog from "./QueueDialog.svelte";
@@ -30,20 +30,24 @@
   const SECTIONS = [
     { id: "general", title: "set.general", icon: "settings", keys: [
       "set.language", "set.languageSystem", "set.startup", "set.autostart", "set.autostartHint", "set.clipboard",
+      "set.autoCleanup", "set.autoCleanupHint",
     ], terms: ["Bahasa Indonesia", "English"] },
     { id: "appearance", title: "set.appearance", icon: "image", keys: [
       "set.theme", "set.themeSystem", "set.themeLight", "set.themeDark", "set.accent",
       ...ACCENTS.map((accent) => `accent.${accent}` as const),
       "set.display", "set.density", "set.densityComfortable", "set.densityCompact", "set.glass", "set.glassHint",
+      "set.uiZoom", "set.uiZoomHint",
     ] },
     { id: "downloads", title: "set.downloads", icon: "down", keys: [
       "set.folder", "set.downloadBehavior", "set.duplicate", "set.dupRename", "set.dupOverwrite",
-      "set.dupAsk", "set.progressWindow", "set.progressWindowHint",
+      "set.dupAsk", "set.progressWindow", "set.progressWindowHint", "set.progressBgOnly",
+      "set.useServerTime", "set.useServerTimeHint",
     ] },
     { id: "connection", title: "set.connection", icon: "globe", keys: [
       "set.connections", "set.connectTimeout", "set.connectTimeoutHint", "set.readTimeout",
       "set.readTimeoutHint", "set.httpVersion", "set.httpAuto", "set.http3Hint", "set.userAgent",
-    ], terms: ["HTTP/1.1", "HTTP/3"] },
+      "set.extraTrackers", "set.extraTrackersHint",
+    ], terms: ["HTTP/1.1", "HTTP/3", "BitTorrent"] },
     { id: "proxy", title: "set.proxyTitle", icon: "link", keys: [
       "set.proxyAddress", "set.proxyHint", "set.directConnection", "set.directConnectionHint",
       "set.proxyBypass", "set.proxyBypassHint",
@@ -60,9 +64,10 @@
     { id: "video", title: "set.video", icon: "video", keys: [
       "set.tools", "set.customPaths", "set.ytdlpPath", "set.ffmpegPath", "set.autoUpdate",
       "set.installTools", "set.installYtdlp", "set.updateYtdlp", "set.postprocess", "set.subtitles",
+      "set.saveSubtitles", "set.subtitleFormat", "set.preferredCodec",
       "set.subtitleLanguages", "set.metadata", "set.thumbnail", "set.chapters", "set.sponsorblock",
       "set.sponsorblockHint", "set.sponsorMark", "set.sponsorRemove",
-    ], terms: ["Deno"] },
+    ], terms: ["Deno", "AV1", "VP9", "H.264", "SRT"] },
     { id: "schedule", title: "set.schedule", icon: "calendar", keys: [
       "set.scheduleEnabled", "set.scheduleStart", "set.scheduleStop", "set.scheduleDays",
       "set.scheduleDaysHint", "set.afterQueue", "set.afterSleep", "set.afterShutdown",
@@ -74,6 +79,10 @@
     { id: "advanced", title: "set.advanced", icon: "wrench", keys: [
       "set.backup", "set.backupHint", "set.import", "set.export", "set.dataFolder",
       "set.downloadList", "set.listBackupHint", "set.diagnostics", "set.diagnosticsHint", "set.exportZip",
+      "set.remoteControl", "set.remoteControlHint", "set.mcpConfig",
+    ], terms: ["MCP", "CLI", "Claude", "Cursor"] },
+    { id: "stats", title: "set.stats", icon: "gauge", keys: [
+      "set.statsToday", "set.stats7d", "set.stats30d", "set.statsAll", "set.statsHosts", "set.statsCategories",
     ] },
     { id: "shortcuts", title: "set.shortcuts", icon: "all", keys: ["tb.add", "tb.batchHint", "search.placeholder"] },
     { id: "about", title: "set.about", icon: "other", keys: [
@@ -136,7 +145,7 @@
 
   function keydown(event: KeyboardEvent) {
     if (queueEdit) return;
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
+    if ((event.ctrlKey || event.metaKey) && (event.key.toLowerCase() === "f" || event.code === "KeyF")) {
       event.preventDefault();
       searchInput.focus();
       searchInput.select();
@@ -168,6 +177,35 @@
   let updateProgress = $state<UpdateProgress | null>(null);
   let updateBusy = $state(false);
   let confirmInstall = $state(false);
+  let stats = $state<DownloadStats | null>(null);
+  const MCP_SNIPPET = JSON.stringify(
+    { mcpServers: { oxyd: { command: "oxyd-cli", args: ["mcp"] } } },
+    null,
+    2,
+  );
+
+  async function loadStats() {
+    stats = await api.getStats();
+  }
+
+  $effect(() => {
+    if (section?.id === "stats") void loadStats().catch(() => {});
+  });
+
+  async function clearStatsNow() {
+    await action(async () => {
+      await api.clearStats();
+      await loadStats();
+      actionNote = t("set.statsCleared");
+    });
+  }
+
+  async function copyMcpConfig() {
+    await action(async () => {
+      await api.copy(MCP_SNIPPET);
+      actionNote = t("set.mcpCopied");
+    });
+  }
 
   async function checkUpdatesNow() {
     updateBusy = true;
@@ -519,10 +557,13 @@
       {:else if section?.id === "security"}
         {@render group(t("set.antivirus"), scanner)}
       {:else if section?.id === "advanced"}
+        {@render group(t("set.remoteControl"), remoteControl)}
         {@render group(t("set.backup"), backup)}
         {@render group(t("set.downloadList"), listBackup)}
         {@render group(t("set.diagnostics"), diagnostics)}
         {@render group(t("set.dataFolder"), dataFolder)}
+      {:else if section?.id === "stats"}
+        {@render group(null, statsView)}
       {:else if section?.id === "shortcuts"}
         {@render group(null, shortcuts)}
       {:else if section?.id === "about"}
@@ -562,6 +603,15 @@
     <span>{t("set.clipboard")}</span>
     <input type="checkbox" class="switch" role="switch" bind:checked={s.clipboardMonitor} />
   </label>
+  <div class="item">
+    <label for="s-cleanup">{t("set.autoCleanup")}<small class="hint">{t("set.autoCleanupHint")}</small></label>
+    <select id="s-cleanup" bind:value={s.autoCleanupDays}>
+      <option value={0}>{t("set.cleanupOff")}</option>
+      <option value={1}>{t("set.cleanup1d")}</option>
+      <option value={7}>{t("set.cleanup7d")}</option>
+      <option value={30}>{t("set.cleanup30d")}</option>
+    </select>
+  </div>
 {/snippet}
 
 {#snippet theme()}
@@ -603,6 +653,13 @@
     <span>{t("set.glass")}<small class="hint">{t("set.glassHint")}</small></span>
     <input type="checkbox" class="switch" role="switch" bind:checked={s.glass} />
   </label>
+  <div class="item">
+    <label for="s-zoom">{t("set.uiZoom")}<small class="hint">{t("set.uiZoomHint")}</small></label>
+    <div class="field">
+      <input id="s-zoom" type="range" min="80" max="200" step="10" bind:value={s.uiZoom} />
+      <output for="s-zoom" class="num val">{s.uiZoom}%</output>
+    </div>
+  </div>
 {/snippet}
 
 {#snippet folder()}
@@ -627,6 +684,16 @@
   <label class="item">
     <span>{t("set.progressWindow")}<small class="hint">{t("set.progressWindowHint")}</small></span>
     <input type="checkbox" class="switch" role="switch" bind:checked={s.progressWindow} />
+  </label>
+  {#if s.progressWindow}
+    <label class="item">
+      <span>{t("set.progressBgOnly")}<small class="hint">{t("set.progressBgOnlyHint")}</small></span>
+      <input type="checkbox" class="switch" role="switch" bind:checked={s.progressWindowBackgroundOnly} />
+    </label>
+  {/if}
+  <label class="item">
+    <span>{t("set.useServerTime")}<small class="hint">{t("set.useServerTimeHint")}</small></span>
+    <input type="checkbox" class="switch" role="switch" bind:checked={s.useServerTime} />
   </label>
 {/snippet}
 
@@ -671,6 +738,13 @@
   <div class="item wide">
     <label for="s-user-agent">{t("set.userAgent")}</label>
     <input id="s-user-agent" class="mono" bind:value={s.connection.userAgent} maxlength="512" />
+  </div>
+  <div class="item wide">
+    <label for="s-trackers">{t("set.extraTrackers")}<small class="hint">{t("set.extraTrackersHint")}</small></label>
+    <textarea id="s-trackers" class="mono trackers" rows="3"
+      value={s.extraTrackers.join("\n")}
+      onchange={(e) => (s.extraTrackers = e.currentTarget.value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean))}
+      placeholder="udp://tracker.opentrackr.org:1337/announce"></textarea>
   </div>
 {/snippet}
 
@@ -869,16 +943,34 @@
 {/snippet}
 
 {#snippet postprocess()}
+  <div class="item">
+    <label for="s-codec">{t("set.preferredCodec")}</label>
+    <select id="s-codec" bind:value={s.video.preferredCodec}>
+      <option value="auto">{t("set.codecAuto")}</option>
+      <option value="h264">H.264</option>
+      <option value="vp9">VP9</option>
+      <option value="av1">AV1</option>
+    </select>
+  </div>
   {#each [
-    ["embedSubtitles", "set.subtitles"], ["embedMetadata", "set.metadata"],
-    ["embedThumbnail", "set.thumbnail"], ["embedChapters", "set.chapters"],
+    ["embedSubtitles", "set.subtitles"], ["saveSubtitles", "set.saveSubtitles"],
+    ["embedMetadata", "set.metadata"], ["embedThumbnail", "set.thumbnail"], ["embedChapters", "set.chapters"],
   ] as const as [key, label] (key)}
     <label class="item" data-search-alias={key === "embedSubtitles" && !s.video.postprocess.embedSubtitles ? t("set.subtitleLanguages") : undefined}>
       <span>{t(label)}</span>
       <input type="checkbox" class="switch" role="switch" bind:checked={s.video.postprocess[key]} />
     </label>
   {/each}
-  {#if s.video.postprocess.embedSubtitles}
+  {#if s.video.postprocess.saveSubtitles}
+    <div class="item">
+      <label for="s-sub-fmt">{t("set.subtitleFormat")}</label>
+      <select id="s-sub-fmt" bind:value={s.video.postprocess.subtitleFormat}>
+        <option value="srt">{t("set.subtitleSrt")}</option>
+        <option value="original">{t("set.subtitleOriginal")}</option>
+      </select>
+    </div>
+  {/if}
+  {#if s.video.postprocess.embedSubtitles || s.video.postprocess.saveSubtitles}
     <div class="item wide">
       <label for="s-sub-langs">{t("set.subtitleLanguages")}</label>
       <input id="s-sub-langs" bind:value={s.video.postprocess.subtitleLanguages} placeholder="id,en.*" maxlength="256" />
@@ -936,6 +1028,73 @@
     <span>{t("set.sound")}</span>
     <input type="checkbox" class="switch" role="switch" bind:checked={s.sound} />
   </label>
+{/snippet}
+
+{#snippet remoteControl()}
+  <label class="item">
+    <span>{t("set.remoteControl")}<small class="hint">{t("set.remoteControlHint")}</small></span>
+    <input type="checkbox" class="switch" role="switch" bind:checked={s.remoteControl} />
+  </label>
+  {#if s.remoteControl}
+    <div class="item wide">
+      <div class="field" style:justify-content="space-between">
+        <span>{t("set.mcpConfig")}</span>
+        <button onclick={copyMcpConfig}><Icon name="copy" size={14} />{t("set.copyMcp")}</button>
+      </div>
+      <pre class="mono mcp-box">{MCP_SNIPPET}</pre>
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet statsView()}
+  {#if stats}
+    {@const peak = Math.max(1, ...stats.daily.map((d) => d.bytes))}
+    <div class="stat-grid">
+      <div class="stat-tile"><span class="hint">{t("set.statsToday")}</span><strong class="num">{fmt.bytes(stats.todayBytes)}</strong><span class="hint num">{stats.todayCount}</span></div>
+      <div class="stat-tile"><span class="hint">{t("set.stats7d")}</span><strong class="num">{fmt.bytes(stats.weekBytes)}</strong><span class="hint num">{stats.weekCount}</span></div>
+      <div class="stat-tile"><span class="hint">{t("set.stats30d")}</span><strong class="num">{fmt.bytes(stats.monthBytes)}</strong><span class="hint num">{stats.monthCount}</span></div>
+      <div class="stat-tile"><span class="hint">{t("set.statsAll")}</span><strong class="num">{fmt.bytes(stats.totalBytes)}</strong><span class="hint num">{stats.totalCount}</span></div>
+    </div>
+    {#if stats.totalCount === 0}
+      <div class="item"><span class="muted">{t("set.statsEmpty")}</span></div>
+    {:else}
+      <div class="item wide">
+        <span class="hint">{t("set.statsDaily")}</span>
+        <div class="bars" aria-label={t("set.statsDaily")}>
+          {#each stats.daily as d, i (i)}
+            <div class="bar-col" title="{d.day}: {fmt.bytes(d.bytes)} ({d.count})">
+              <div class="bar-fill" style:height="{Math.max(d.bytes ? 4 : 0, (d.bytes / peak) * 100)}%"></div>
+            </div>
+          {/each}
+        </div>
+      </div>
+      {#if stats.topHosts.length}
+        <div class="item wide">
+          <span class="hint">{t("set.statsHosts")}</span>
+          <div class="stat-list">
+            {#each stats.topHosts.slice(0, 6) as h (h.host)}
+              <div class="stat-row"><span class="ellipsis">{h.host}</span><span class="num muted">{fmt.bytes(h.bytes)} · {h.count}</span></div>
+            {/each}
+          </div>
+        </div>
+      {/if}
+      {#if stats.categories.length}
+        <div class="item wide">
+          <span class="hint">{t("set.statsCategories")}</span>
+          <div class="stat-list">
+            {#each stats.categories as c (c.category)}
+              <div class="stat-row"><span>{t(`cat.${c.category}` as Key)}</span><span class="num muted">{fmt.bytes(c.bytes)} · {c.count}</span></div>
+            {/each}
+          </div>
+        </div>
+      {/if}
+      <div class="item actions">
+        <button onclick={clearStatsNow}>{t("set.clearStats")}</button>
+      </div>
+    {/if}
+  {:else}
+    <div class="item"><span class="muted">{t("loading")}</span></div>
+  {/if}
 {/snippet}
 
 {#snippet backup()}
@@ -1254,4 +1413,14 @@
   .update-track { height: 4px; border-radius: 2px; background: var(--rule); overflow: hidden; }
   .update-track > span { display: block; height: 100%; background: var(--accent); transition: width 150ms linear; }
   .update-notes { white-space: pre-line; overflow-wrap: anywhere; }
+  .trackers { width: 100%; resize: vertical; font-size: 12px; padding: 8px; border-radius: var(--radius); border: 1px solid var(--control); background: var(--surface); color: var(--text); }
+  .mcp-box { margin: 0; padding: 10px 12px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--rule); font-size: 12px; overflow: auto; }
+  .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; padding: 14px 0; }
+  .stat-tile { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--rule); }
+  .stat-tile strong { font-size: 16px; }
+  .bars { display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); align-items: end; gap: 3px; height: 92px; padding-top: 8px; }
+  .bar-col { height: 100%; display: flex; align-items: flex-end; }
+  .bar-fill { width: 100%; border-radius: 2px 2px 0 0; background: var(--accent); min-height: 2px; opacity: 0.85; }
+  .stat-list { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+  .stat-row { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; }
 </style>
