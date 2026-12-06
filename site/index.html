@@ -1,0 +1,1041 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" data-accent="oxide">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Oxyd Download Manager — Split the load. Keep the calm.</title>
+  <meta
+    name="description"
+    content="Open-source Rust + Tauri download manager for Windows and Linux. Up to 32 dynamic connections, crash-safe resume, expired link refresh, web videos & playlists, selective BitTorrent, built-in file tools, and local MCP/CLI control."
+  />
+  <meta property="og:title" content="Oxyd Download Manager" />
+  <meta
+    property="og:description"
+    content="Fast, calm, crash-safe downloads for Windows and Linux. Up to 32 dynamic connections, browser integration, web videos & playlists, selective BitTorrent, and 21 MB tray footprint."
+  />
+  <meta property="og:type" content="website" />
+  <meta property="og:image" content="assets/screenshots/downloads-dark.png" />
+  <meta name="theme-color" content="#0a0c0c" />
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Public+Sans:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <script>
+    (function () {
+      try {
+        var savedTheme = localStorage.getItem("oxyd.site.theme");
+        var theme = savedTheme === "light" || savedTheme === "dark"
+          ? savedTheme
+          : (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+        document.documentElement.dataset.theme = theme;
+        var accent = localStorage.getItem("oxyd.site.accent");
+        if (accent && /^(oxide|copper|azure|violet|rose|graphite)$/.test(accent)) {
+          document.documentElement.dataset.accent = accent;
+        }
+        var lang = localStorage.getItem("oxyd.site.lang");
+        if (lang === "id" || lang === "en") document.documentElement.lang = lang;
+      } catch (_) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="ambient" aria-hidden="true"></div>
+
+  <!-- Floating Glass Pill Navigation -->
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="#top">
+        <img src="assets/logo.png" width="26" height="26" alt="" />
+        <span>Oxyd</span>
+      </a>
+
+      <div class="nav-links" id="nav-links">
+        <a href="#live-demo" data-nav-section="live-demo" data-i18n="nav.demo">Demo</a>
+        <a href="#features" data-nav-section="features" data-i18n="nav.features">Features</a>
+        <a href="#screenshots" data-nav-section="screenshots" data-i18n="nav.screenshots">Screenshots</a>
+        <a href="#download" data-nav-section="download" data-i18n="nav.download">Download</a>
+        <a href="#guide" data-nav-section="guide" data-i18n="nav.guide">Guide</a>
+        <a href="#faq" data-nav-section="faq" data-i18n="nav.faq">FAQ</a>
+      </div>
+
+      <div class="nav-controls">
+        <button id="lang-toggle" class="icon-pill num" type="button" title="Switch language (EN / ID)" aria-label="Switch language">
+          EN
+        </button>
+        <button id="theme-toggle" class="icon-pill" type="button" title="Toggle dark or light theme" aria-label="Toggle theme">
+          <svg class="sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg class="moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+        <a class="icon-pill gh-pill" href="https://github.com/YosuaPWH/Oxyd-Download-Manager" target="_blank" rel="noopener noreferrer" aria-label="Star Oxyd on GitHub">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.18-.02-2.14-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.71.08-.71 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.62 1.58.23 2.75.11 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.26 5.67.41.36.78 1.07.78 2.15 0 1.55-.01 2.8-.01 3.18 0 .31.21.66.79.55A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"></path>
+          </svg>
+          <span class="gh-label">Star</span>
+          <span class="gh-stars num" id="nav-stars">GitHub</span>
+        </a>
+        <a class="btn primary nav-cta" href="#download" data-i18n="nav.get">Download</a>
+      </div>
+    </nav>
+  </header>
+
+  <main id="top">
+    <!-- Hero Section -->
+    <section class="hero-band">
+      <div class="hero-grid-bg" aria-hidden="true"></div>
+      <!-- Subtle Copper-to-Patina Multi-Lane Stream Artwork -->
+      <svg class="hero-streams" viewBox="0 0 1200 480" fill="none" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <defs>
+          <linearGradient id="st1" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#e0915a" stop-opacity="0" />
+            <stop offset="45%" stop-color="#e0915a" stop-opacity="0.55" />
+            <stop offset="100%" stop-color="#45c4b0" stop-opacity="0" />
+          </linearGradient>
+          <linearGradient id="st2" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#e8b04a" stop-opacity="0" />
+            <stop offset="48%" stop-color="#5fcf8e" stop-opacity="0.5" />
+            <stop offset="100%" stop-color="#4bb3e0" stop-opacity="0" />
+          </linearGradient>
+          <linearGradient id="st3" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#45c4b0" stop-opacity="0" />
+            <stop offset="50%" stop-color="#45c4b0" stop-opacity="0.6" />
+            <stop offset="100%" stop-color="#6f95f5" stop-opacity="0" />
+          </linearGradient>
+        </defs>
+        <path d="M520 220 C 700 220, 760 80, 1220 40" stroke="url(#st1)" stroke-width="2.5" />
+        <path d="M520 220 C 710 220, 790 135, 1220 110" stroke="url(#st2)" stroke-width="2.2" />
+        <path d="M520 220 C 720 220, 820 190, 1220 185" stroke="url(#st3)" stroke-width="2.8" />
+        <path d="M520 220 C 720 220, 820 250, 1220 265" stroke="url(#st2)" stroke-width="2.2" />
+        <path d="M520 220 C 710 220, 790 315, 1220 345" stroke="url(#st1)" stroke-width="2" />
+        <path d="M520 220 C 690 220, 760 385, 1220 430" stroke="url(#st3)" stroke-width="1.8" />
+      </svg>
+
+      <div class="container hero-inner">
+        <a class="announce-pill" href="#cli-mcp">
+          <span class="announce-tag" data-i18n="hero.new">New</span>
+          <span data-i18n="hero.announce">AI agents (MCP), video playlists &amp; selective torrents</span>
+          <span aria-hidden="true">→</span>
+        </a>
+
+        <h1 class="hero-display">
+          <span data-i18n="hero.title1">Split the load.</span><br />
+          <span class="patina-text" data-i18n="hero.title2">Keep the calm.</span>
+        </h1>
+
+        <p class="hero-lead" data-i18n="hero.lead">
+          The fast, free, open-source download manager for Windows and Linux.
+        </p>
+
+        <p class="hero-sub muted" data-i18n="hero.subtitle">
+          Oxyd splits every file across up to 32 dynamically rebalanced connections, catches downloads and playlists straight from your browser, refreshes expired links, and picks up from the exact last byte — even after a crash.
+        </p>
+
+        <div class="hero-actions">
+          <a id="primary-dl" class="btn primary lg" href="#download">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span id="primary-dl-label" data-i18n="hero.cta">Download Oxyd</span>
+          </a>
+          <a class="btn lg" href="#download" data-i18n="hero.allDl">All downloads</a>
+          <a class="btn lg" href="#live-demo" data-i18n="hero.tryLive">Interact with live app</a>
+          <a class="btn lg" href="https://github.com/YosuaPWH/Oxyd-Download-Manager" target="_blank" rel="noopener noreferrer">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+            </svg>
+            <span data-i18n="hero.starGh">Star on GitHub</span>
+            <span class="btn-badge num" id="hero-stars">MIT</span>
+          </a>
+        </div>
+
+        <p class="hero-meta muted num">
+          <span id="latest-ver">v0.4.0</span>
+          <span>·</span>
+          <span data-i18n="hero.metaPlatform">Windows 10/11 &amp; 64-bit Linux</span>
+          <span>·</span>
+          <a class="meta-link" href="#download" data-i18n="hero.otherPlat">All packages</a>
+        </p>
+
+        <div class="trust-row">
+          <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg> <span data-i18n="hero.t1">Free &amp; open source (MIT)</span></span>
+          <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg> <span data-i18n="hero.t2">21 MB tray footprint</span></span>
+          <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg> <span data-i18n="hero.t3">No ads, no telemetry</span></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Live Oxyd Desktop App Showcase -->
+    <section id="live-demo" class="showcase-band container">
+      <div class="live-controls-bar">
+        <div class="accent-bar" role="group" aria-label="Live Oxyd accent colours">
+          <span class="accent-label muted" data-i18n="demo.accentLabel">Live theme &amp; 6 accents:</span>
+          <div class="swatches">
+            <button class="swatch-btn" data-set-accent="oxide" aria-pressed="true"><span class="swatch-dot" style="--sw:#2aa896"></span><span>Oxide</span></button>
+            <button class="swatch-btn" data-set-accent="copper" aria-pressed="false"><span class="swatch-dot" style="--sw:#d5814a"></span><span>Copper</span></button>
+            <button class="swatch-btn" data-set-accent="azure" aria-pressed="false"><span class="swatch-dot" style="--sw:#3f80e6"></span><span>Azure</span></button>
+            <button class="swatch-btn" data-set-accent="violet" aria-pressed="false"><span class="swatch-dot" style="--sw:#7462ea"></span><span>Violet</span></button>
+            <button class="swatch-btn" data-set-accent="rose" aria-pressed="false"><span class="swatch-dot" style="--sw:#cf4169"></span><span>Rose</span></button>
+            <button class="swatch-btn" data-set-accent="graphite" aria-pressed="false"><span class="swatch-dot" style="--sw:#8a9391"></span><span>Graphite</span></button>
+          </div>
+        </div>
+        <div class="demo-bar-right">
+          <button id="demo-add-btn" class="btn sm primary" type="button" data-i18n="demo.addFile">+ Simulate download</button>
+          <button id="demo-pause-btn" class="btn sm" type="button" data-i18n="demo.pauseAll">Pause all</button>
+        </div>
+      </div>
+
+      <!-- Layered Interactive Desktop Window + Floating Mini Window & Toast -->
+      <div class="stage-wrap">
+        <div class="app-window" aria-label="Interactive Oxyd Download Manager preview">
+          <!-- Window Titlebar -->
+          <div class="app-titlebar">
+            <div class="app-tb-left">
+              <img src="assets/logo.png" width="16" height="16" alt="" />
+              <strong>Oxyd Download Manager</strong>
+              <span class="app-pill num" id="app-total-speed">94.8 MB/s</span>
+              <span class="app-pill subtle" data-i18n="demo.liveBadge">Interactive Preview</span>
+            </div>
+            <div class="app-tb-right">
+              <span class="proxy-chip num">Proxy: Off</span>
+              <span class="win-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            </div>
+          </div>
+
+          <div class="app-body">
+            <!-- Sidebar -->
+            <aside class="app-sidebar" aria-label="Preview filters">
+              <div class="sb-group">
+                <button class="sb-item active" data-demo-filter="all" type="button">
+                  <span data-i18n="demo.fAll">All downloads</span>
+                  <span class="sb-count num" id="cnt-all">5</span>
+                </button>
+                <button class="sb-item" data-demo-filter="active" type="button">
+                  <span data-i18n="demo.fActive">Downloading</span>
+                  <span class="sb-count num" id="cnt-active">3</span>
+                </button>
+                <button class="sb-item" data-demo-filter="done" type="button">
+                  <span data-i18n="demo.fDone">Completed</span>
+                  <span class="sb-count num" id="cnt-done">1</span>
+                </button>
+                <button class="sb-item" data-demo-filter="paused" type="button">
+                  <span data-i18n="demo.fPaused">Paused / Expired</span>
+                  <span class="sb-count num" id="cnt-paused">1</span>
+                </button>
+              </div>
+              <div class="sb-heading" data-i18n="demo.catHeading">Categories</div>
+              <div class="sb-group">
+                <button class="sb-item" data-demo-filter="video" type="button">
+                  <span data-i18n="demo.cVideo">Videos &amp; Playlists</span>
+                  <span class="sb-count num">1</span>
+                </button>
+                <button class="sb-item" data-demo-filter="torrent" type="button">
+                  <span>BitTorrent</span>
+                  <span class="sb-count num">1</span>
+                </button>
+                <button class="sb-item" data-demo-filter="archive" type="button">
+                  <span data-i18n="demo.cArchive">ISO &amp; Archives</span>
+                  <span class="sb-count num">3</span>
+                </button>
+              </div>
+              <div class="sb-heading" data-i18n="demo.queueHeading">Queues</div>
+              <div class="sb-group">
+                <div class="sb-queue">
+                  <span class="q-dot"></span>
+                  <span>Night Queue</span>
+                  <span class="num faint">01:00</span>
+                </div>
+              </div>
+            </aside>
+
+            <!-- Main Pane -->
+            <div class="app-main">
+              <div class="app-toolbar">
+                <div class="app-search-wrap">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                  </svg>
+                  <input id="demo-search" type="search" placeholder="Filter downloads..." aria-label="Filter demo downloads" />
+                </div>
+                <div class="app-tb-hints muted num">
+                  <span>WAL · Sparse .oxydpart · Click any row to inspect connections</span>
+                </div>
+              </div>
+
+              <!-- Downloads Table -->
+              <div class="app-list" id="demo-list" role="listbox" aria-label="Simulated download queue"></div>
+
+              <!-- Selected Download Connection Drawer -->
+              <div class="app-drawer">
+                <div class="drawer-head">
+                  <div class="drawer-title">
+                    <strong class="num" id="drawer-name">ubuntu-24.04.2-desktop-amd64.iso</strong>
+                    <span class="muted" id="drawer-meta">16 parallel connections · Dynamic speed-aware split</span>
+                  </div>
+                  <div class="drawer-actions">
+                    <button id="drawer-action-btn" class="btn sm" type="button">Pause</button>
+                  </div>
+                </div>
+                <div class="drawer-lanes" id="drawer-lanes"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Floating Sub-Window 1: Always-on-top Mini Window -->
+        <div class="float-mini" aria-hidden="true">
+          <div class="fm-head">
+            <span class="fm-title"><span class="fm-dot"></span> Oxyd Mini</span>
+            <span class="num fm-speed" id="float-mini-speed">94.8 MB/s</span>
+          </div>
+          <svg class="fm-spark" viewBox="0 0 200 36" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.35" />
+                <stop offset="100%" stop-color="var(--accent)" stop-opacity="0" />
+              </linearGradient>
+            </defs>
+            <path id="float-spark-area" d="M0 30 L20 24 L40 26 L60 18 L80 20 L100 13 L120 15 L140 10 L160 12 L180 8 L200 10 L200 36 L0 36 Z" fill="url(#sparkFill)" />
+            <path id="float-spark-line" d="M0 30 L20 24 L40 26 L60 18 L80 20 L100 13 L120 15 L140 10 L160 12 L180 8 L200 10" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <div class="fm-foot num">
+            <span id="float-mini-count">3 active</span>
+            <span>21 MB tray</span>
+          </div>
+        </div>
+
+        <!-- Floating Sub-Window 2: Download Complete Toast -->
+        <div class="float-toast" aria-hidden="true">
+          <div class="ft-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
+          </div>
+          <div class="ft-body">
+            <strong data-i18n="demo.toastTitle">Download complete</strong>
+            <span class="num muted">Debian-12.9-DVD.torrent · 3.84 GB</span>
+          </div>
+          <span class="ft-pill">Open</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4-Column Engineering Stats Bar -->
+    <section class="container stats-band" aria-label="Oxyd in numbers">
+      <div class="stats-bar">
+        <div class="stat-cell">
+          <strong class="num patina-text">32×</strong>
+          <span class="muted" data-i18n="stat.conn">Parallel dynamic connections per file</span>
+        </div>
+        <div class="stat-cell">
+          <strong class="num">21 MB</strong>
+          <span class="muted" data-i18n="stat.ram">Tray memory at ~0% idle CPU</span>
+        </div>
+        <div class="stat-cell">
+          <strong class="num">1,800+</strong>
+          <span class="muted" data-i18n="stat.sites">Supported video &amp; playlist sites</span>
+        </div>
+        <div class="stat-cell">
+          <strong class="num">0</strong>
+          <span class="muted" data-i18n="stat.zero">Ads, trackers, or required accounts</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features Section: 5 Alternating Deep Spotlights + 7-Card Visual Bento Grid -->
+    <section id="features" class="section container">
+      <div class="section-head">
+        <div class="motif-bar" aria-hidden="true"></div>
+        <span class="kicker" data-i18n="feat.kicker">Features</span>
+        <h2 data-i18n="feat.title">Everything a power downloader expects. None of the baggage.</h2>
+        <p class="muted" data-i18n="feat.sub">
+          Built in Rust and Tauri around three strict rules: never lose or corrupt a download, keep idle memory tiny, and put every real workflow in one calm window.
+        </p>
+      </div>
+
+      <!-- Spotlight 1: Dynamic Speed-Aware Segment Simulator -->
+      <div id="engine" class="spotlight">
+        <div class="spot-copy">
+          <span class="spot-eyebrow" data-i18n="eng.kicker">Multi-Connection Engine</span>
+          <h3 data-i18n="eng.title">Every connection busy until the very last byte.</h3>
+          <p class="muted" data-i18n="eng.sub">
+            When one connection finishes early, Oxyd splits the slowest remaining segment proportionally by measured speed — eliminating the slow-socket tail that leaves ordinary downloaders waiting at 98%.
+          </p>
+          <div class="mini-stat-row">
+            <div class="mini-stat">
+              <strong class="num">1–32</strong>
+              <span class="muted" data-i18n="eng.ms1">Connections/file</span>
+            </div>
+            <div class="mini-stat">
+              <strong class="num">.oxydpart</strong>
+              <span class="muted" data-i18n="eng.ms2">Direct offset writes</span>
+            </div>
+            <div class="mini-stat">
+              <strong class="num">WAL</strong>
+              <span class="muted" data-i18n="eng.ms3">Crash-safe SQLite</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="sim-shell">
+          <div class="sim-toolbar">
+            <div class="seg-group" role="group" aria-label="Connection count">
+              <button class="seg-btn" data-sim-conn="1" aria-pressed="false"><span class="num">1</span> <span data-i18n="eng.browser">Browser</span></button>
+              <button class="seg-btn" data-sim-conn="4" aria-pressed="false"><span class="num">4</span></button>
+              <button class="seg-btn" data-sim-conn="8" aria-pressed="true"><span class="num">8</span> <span data-i18n="eng.oxyd8">Oxyd</span></button>
+              <button class="seg-btn" data-sim-conn="16" aria-pressed="false"><span class="num">16</span> <span data-i18n="eng.oxyd16">Turbo</span></button>
+            </div>
+            <div class="sim-actions">
+              <button id="sim-stall" class="btn sm" type="button" data-i18n="eng.stall">Stall a socket</button>
+              <button id="sim-restart" class="btn sm primary" type="button" data-i18n="eng.restart">Run 512 MB</button>
+            </div>
+          </div>
+
+          <div class="sim-summary">
+            <div class="sim-file">
+              <strong class="num">ubuntu-24.04-desktop-amd64.iso</strong>
+              <span class="muted" id="sim-status">Simulating per-socket throttled CDN</span>
+            </div>
+            <div class="sim-stats num">
+              <span><b id="sim-pct">0.0%</b></span>
+              <span><b id="sim-speed">0.0 MB/s</b></span>
+              <span><span class="muted" data-i18n="eng.elapsed">Time</span> <b id="sim-time">0.0s</b></span>
+              <span><span class="muted" data-i18n="eng.splits">Splits</span> <b id="sim-splits">0</b></span>
+            </div>
+          </div>
+
+          <div class="file-map" id="sim-map" aria-label="File segment map"></div>
+          <div class="sim-lanes" id="sim-lanes"></div>
+
+          <div class="sim-foot muted">
+            <span data-i18n="eng.foot1">Sparse .oxydpart writes directly to final offsets — no slow assembly at 100%.</span>
+            <span class="num">ETag + Last-Modified</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Spotlight 2: Browser Integration & Expired Link Refresh -->
+      <div class="spotlight reverse">
+        <div class="spot-copy">
+          <span class="spot-eyebrow" data-i18n="s2.kicker">Browser Integration</span>
+          <h3 data-i18n="s2.title">Every click caught. Expired links refreshed from the last byte.</h3>
+          <p class="muted" data-i18n="s2.body">
+            Downloads pause cleanly in Chrome, Edge, Brave, Vivaldi, Thorium, and Firefox 140+ while Oxyd evaluates them, falling back automatically if Oxyd is closed. When a signed cloud link expires mid-download, grab a fresh URL from the browser and continue right where it stopped.
+          </p>
+          <div class="chip-row">
+            <span class="chip">Chrome</span>
+            <span class="chip">Edge</span>
+            <span class="chip">Brave</span>
+            <span class="chip">Vivaldi</span>
+            <span class="chip">Thorium</span>
+            <span class="chip">Firefox 140+</span>
+            <span class="chip accent">Alt+Shift+O bypass</span>
+          </div>
+        </div>
+
+        <div class="spot-visual layered-shots">
+          <div class="shot-card primary-shot">
+            <div class="shot-chrome num">
+              <span>Link Refresh · Resume from exact byte</span>
+              <span class="badge-live">DPAPI cookies</span>
+            </div>
+            <img src="assets/screenshots/link-refresh-dark.png" alt="Oxyd expired link refresh dialog" loading="lazy" />
+          </div>
+          <div class="shot-card inset-shot">
+            <img src="assets/screenshots/add-url-dark.png" alt="Oxyd Add URL dialog" loading="lazy" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Spotlight 3: Web Videos, Playlists & Subtitles (Interactive Live Picker) -->
+      <div class="spotlight">
+        <div class="spot-copy">
+          <span class="spot-eyebrow" data-i18n="s3.kicker">Web Videos &amp; Playlists</span>
+          <h3 data-i18n="s3.title">Single videos or full playlists. Exact codec, audio &amp; subtitles.</h3>
+          <p class="muted" data-i18n="s3.body">
+            Paste any URL from YouTube, Instagram, X, TikTok, or 1,800+ sites. Pick specific playlist items, prefer H.264, VP9, or AV1, extract clean MP3/M4A audio, save embedded or standalone .srt subtitles, keep chapters, and strip sponsors with SponsorBlock.
+          </p>
+          <div class="chip-row">
+            <span class="chip">MP4</span>
+            <span class="chip">MKV</span>
+            <span class="chip">WebM</span>
+            <span class="chip">H.264 / VP9 / AV1</span>
+            <span class="chip">MP3 / M4A</span>
+            <span class="chip">.srt Subtitles</span>
+            <span class="chip">Chapters</span>
+            <span class="chip">SponsorBlock</span>
+          </div>
+        </div>
+
+        <div class="spot-visual">
+          <div class="mock-dialog" aria-label="Interactive video playlist picker">
+            <div class="md-head">
+              <div class="md-title">
+                <img src="assets/logo.png" width="16" height="16" alt="" />
+                <strong data-i18n="vid.title">Playlist detected · 4 videos</strong>
+              </div>
+              <span class="tag accent num" id="vid-est">~642 MB</span>
+            </div>
+
+            <div class="md-controls">
+              <div class="seg-group compact" role="group" aria-label="Video quality preset">
+                <button class="seg-btn" data-vid-preset="4k" aria-pressed="true">4K AV1</button>
+                <button class="seg-btn" data-vid-preset="1080" aria-pressed="false">1080p H.264</button>
+                <button class="seg-btn" data-vid-preset="audio" aria-pressed="false">MP3 320k</button>
+              </div>
+              <label class="md-check">
+                <input type="checkbox" id="vid-srt" checked />
+                <span>.srt + SponsorBlock</span>
+              </label>
+            </div>
+
+            <div class="vid-items" id="vid-items">
+              <label class="vid-row">
+                <input type="checkbox" checked data-mb="214" />
+                <span class="vid-idx num">01</span>
+                <span class="vid-name">Building a Zero-Copy Segment Engine in Rust</span>
+                <span class="vid-dur num muted">24:18</span>
+              </label>
+              <label class="vid-row">
+                <input type="checkbox" checked data-mb="168" />
+                <span class="vid-idx num">02</span>
+                <span class="vid-name">SQLite WAL Crash Recovery Deep Dive</span>
+                <span class="vid-dur num muted">18:45</span>
+              </label>
+              <label class="vid-row">
+                <input type="checkbox" checked data-mb="260" />
+                <span class="vid-idx num">03</span>
+                <span class="vid-name">Native Messaging Bridges: Chrome &amp; Firefox</span>
+                <span class="vid-dur num muted">29:04</span>
+              </label>
+              <label class="vid-row">
+                <input type="checkbox" data-mb="142" />
+                <span class="vid-idx num">04</span>
+                <span class="vid-name">Tauri Tray Memory Optimization Walkthrough</span>
+                <span class="vid-dur num muted">15:30</span>
+              </label>
+            </div>
+
+            <div class="md-foot">
+              <span class="muted num" id="vid-summary">3 of 4 selected · MP4 (AV1) + .srt</span>
+              <span class="tag">yt-dlp auto-managed</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Spotlight 4: Built-in File Tools -->
+      <div class="spotlight reverse">
+        <div class="spot-copy">
+          <span class="spot-eyebrow" data-i18n="s4.kicker">Built-in File Tools</span>
+          <h3 data-i18n="s4.title">Convert, shrink to exact MB, zip, or extract — right inside Oxyd.</h3>
+          <p class="muted" data-i18n="s4.body">
+            Right-click any finished download to transcode between MP4, MKV, WebM, MP3, and M4A, compress a video to hit an exact Discord or email size cap, pack files into a ZIP, or extract ZIP archives safely with zip-slip path validation.
+          </p>
+          <div class="chip-row">
+            <span class="chip">Format converter</span>
+            <span class="chip">Target MB shrinker</span>
+            <span class="chip">Create ZIP</span>
+            <span class="chip">Safe Extract ZIP</span>
+            <span class="chip">Move to recent folder</span>
+          </div>
+        </div>
+
+        <div class="spot-visual">
+          <div class="shot-card">
+            <div class="shot-chrome num">
+              <span>Oxyd File Tools · Built-in ffmpeg &amp; ZIP</span>
+              <span>No external apps</span>
+            </div>
+            <img src="assets/screenshots/tools-dark.png" alt="Oxyd built-in File Tools screen" loading="lazy" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Spotlight 5: AI Agents (MCP) & Scriptable CLI -->
+      <div id="cli-mcp" class="spotlight">
+        <div class="spot-copy">
+          <span class="spot-eyebrow" data-i18n="cli.kicker">AI Agents &amp; Command Line</span>
+          <h3 data-i18n="cli.title">Scriptable CLI &amp; native MCP server for Claude, Cursor, and VS Code.</h3>
+          <p class="muted" data-i18n="cli.sub">
+            Run standalone downloads in the terminal, control the running Oxyd desktop app over its secured local pipe, or let AI coding agents queue, monitor, and inspect downloads directly via Model Context Protocol.
+          </p>
+          <ul class="check-list">
+            <li data-i18n="cli.b1">Off by default — opt in under Settings → Advanced → Local CLI &amp; MCP control.</li>
+            <li data-i18n="cli.b2">Protected by Windows owner/SYSTEM pipe DACLs and Unix 0600 sockets.</li>
+            <li data-i18n="cli.b3">Safe for agents: remote commands can never delete files on disk.</li>
+          </ul>
+        </div>
+
+        <div class="spot-visual mcp-stack">
+          <div class="agent-chat">
+            <div class="ac-head num">
+              <span class="ac-dot"></span>
+              <span>MCP Session · oxyd-cli mcp</span>
+            </div>
+            <div class="ac-user" data-i18n="cli.prompt">"Download the Ubuntu 24.04 ISO with 16 connections and tell me when it finishes."</div>
+            <div class="ac-tool num">
+              <span class="ac-badge">tool</span>
+              <span>oxyd.add_download({ url: "…ubuntu-24.04.iso", connections: 16 })</span>
+            </div>
+            <div class="ac-tool num">
+              <span class="ac-badge ok">done</span>
+              <span>oxyd.get_download → 100% · 5.7 GB · SHA-256 verified</span>
+            </div>
+          </div>
+
+          <div class="code-card">
+            <div class="code-head">
+              <div class="code-tabs" role="tablist">
+                <button class="code-tab" role="tab" aria-selected="true" data-code="mcp">MCP Config</button>
+                <button class="code-tab" role="tab" aria-selected="false" data-code="remote">Desktop Remote</button>
+                <button class="code-tab" role="tab" aria-selected="false" data-code="standalone">Standalone CLI</button>
+              </div>
+              <button id="copy-code" class="btn sm" type="button" data-i18n="cli.copy">Copy</button>
+            </div>
+            <pre class="code-body mono"><code id="code-block"></code></pre>
+          </div>
+        </div>
+      </div>
+
+      <!-- 7-Card Asymmetric Visual Bento Grid -->
+      <div class="bento-head">
+        <span class="kicker" data-i18n="bento.kicker">And everything else you actually use</span>
+      </div>
+
+      <div class="bento-grid">
+        <!-- Row 1: 2 Wide Visual Cards -->
+        <article class="bcard span-3">
+          <div class="bcard-top">
+            <div>
+              <h3 data-i18n="b1.title">Named queues &amp; scheduler</h3>
+              <p class="muted" data-i18n="b1.body">
+                Create queues like "Night" with independent concurrency, speed caps, weekday schedules, and automatic sleep or shutdown when done.
+              </p>
+            </div>
+          </div>
+          <div class="bcard-shot">
+            <img src="assets/screenshots/queue-dark.png" alt="Oxyd Queues and Scheduler UI" loading="lazy" />
+          </div>
+        </article>
+
+        <article class="bcard span-3">
+          <div class="bcard-top">
+            <div>
+              <h3 data-i18n="b2.title">Site grabber &amp; batch patterns</h3>
+              <p class="muted" data-i18n="b2.body">
+                Scan any webpage for linked archives, videos, or images — or expand patterns like `photo-[001-120].jpg` with instant preview.
+              </p>
+            </div>
+            <div class="seg-group compact" role="group" aria-label="Grabber or Batch preview">
+              <button class="seg-btn" data-bento-shot="grabber" aria-pressed="true">Grabber</button>
+              <button class="seg-btn" data-bento-shot="batch" aria-pressed="false">Batch</button>
+            </div>
+          </div>
+          <div class="bcard-shot">
+            <img id="bento-gb-img" src="assets/screenshots/grabber-dark.png" alt="Oxyd Site Grabber and Batch URL expander" loading="lazy" />
+          </div>
+        </article>
+
+        <!-- Row 2: 2:1 Split (Appearance Customizer + Private by Design) -->
+        <article class="bcard span-4">
+          <div class="bcard-top">
+            <div>
+              <h3 data-i18n="b3.title">Light &amp; dark. Six mineral accents. 80–200% zoom.</h3>
+              <p class="muted" data-i18n="b3.body">
+                Pick Oxide, Copper, Azure, Violet, Rose, or Graphite. Click any swatch below to re-theme the whole page and live app preview right now.
+              </p>
+            </div>
+          </div>
+          <div class="swatches inline-swatches">
+            <button class="swatch-btn" data-set-accent="oxide" aria-pressed="true"><span class="swatch-dot" style="--sw:#2aa896"></span><span>Oxide</span></button>
+            <button class="swatch-btn" data-set-accent="copper" aria-pressed="false"><span class="swatch-dot" style="--sw:#d5814a"></span><span>Copper</span></button>
+            <button class="swatch-btn" data-set-accent="azure" aria-pressed="false"><span class="swatch-dot" style="--sw:#3f80e6"></span><span>Azure</span></button>
+            <button class="swatch-btn" data-set-accent="violet" aria-pressed="false"><span class="swatch-dot" style="--sw:#7462ea"></span><span>Violet</span></button>
+            <button class="swatch-btn" data-set-accent="rose" aria-pressed="false"><span class="swatch-dot" style="--sw:#cf4169"></span><span>Rose</span></button>
+            <button class="swatch-btn" data-set-accent="graphite" aria-pressed="false"><span class="swatch-dot" style="--sw:#8a9391"></span><span>Graphite</span></button>
+          </div>
+          <div class="bcard-shot short-shot">
+            <img src="assets/screenshots/settings-page-dark.png" alt="Oxyd Settings and Appearance page" loading="lazy" />
+          </div>
+        </article>
+
+        <article class="bcard span-2">
+          <h3 data-i18n="b4.title">Private by design</h3>
+          <p class="muted" data-i18n="b4.body">
+            Your download history and credentials never leave your machine.
+          </p>
+          <ul class="check-list compact-checks">
+            <li data-i18n="b4.c1">Zero analytics, telemetry, or accounts</li>
+            <li data-i18n="b4.c2">Windows DPAPI &amp; Linux 0600 cookie encryption</li>
+            <li data-i18n="b4.c3">Cookies never forwarded across redirects &amp; wiped on completion</li>
+            <li data-i18n="b4.c4">Every downloaded yt-dlp / ffmpeg tool verified via SHA-256</li>
+          </ul>
+        </article>
+
+        <!-- Row 3: 3 Equal Interactive Cards -->
+        <article class="bcard span-2">
+          <h3 data-i18n="b5.title">Selective BitTorrent &amp; FTP</h3>
+          <p class="muted" data-i18n="b5.body">
+            Pick exact files inside magnets or .torrents, add extra trackers, and resume passive FTP with REST.
+          </p>
+          <div class="magnet-pill num">magnet:?xt=urn:btih:9f4c…e8a1</div>
+          <div class="torrent-mini">
+            <label><input type="checkbox" checked /> <span class="num">debian-12.9-amd64.iso</span> <em class="num muted">3.7 GB</em></label>
+            <label><input type="checkbox" checked /> <span class="num">SHA256SUMS.txt</span> <em class="num muted">4 KB</em></label>
+            <label><input type="checkbox" /> <span class="num">source-dvd.iso</span> <em class="num muted">4.4 GB</em></label>
+          </div>
+        </article>
+
+        <article class="bcard span-2">
+          <h3 data-i18n="b6.title">Pull the plug. Lose nothing.</h3>
+          <p class="muted" data-i18n="b6.body">
+            Every segment range is checkpointed in SQLite WAL. Power loss or reboot? Oxyd resumes cleanly from the last verified byte.
+          </p>
+          <div class="crash-demo">
+            <div class="crash-head num">
+              <span id="crash-label">Downloading… 42%</span>
+              <span id="crash-pct">42%</span>
+            </div>
+            <div class="crash-track">
+              <div class="crash-fill" id="crash-fill" style="width: 42%"></div>
+              <div class="crash-mark" id="crash-mark" title="Crash checkpoint (64%)"></div>
+            </div>
+            <div class="crash-foot">
+              <span class="muted num" id="crash-meta">SQLite WAL checkpoint active</span>
+              <button id="crash-btn" class="btn sm" type="button" data-i18n="b6.btn">Pull the plug</button>
+            </div>
+          </div>
+        </article>
+
+        <article class="bcard span-2">
+          <h3 data-i18n="b7.title">Out of the way</h3>
+          <p class="muted" data-i18n="b7.body">
+            Close the main window and WebView shuts down completely — leaving only the 21 MB Rust engine and optional Mini Window.
+          </p>
+          <div class="mini-pair-shots">
+            <img src="assets/screenshots/mini-window-dark.png" alt="Oxyd compact always-on-top mini window" loading="lazy" />
+            <img src="assets/screenshots/progress-window-dark.png" alt="Oxyd per-download progress window" loading="lazy" />
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Full 11-Screenshot Interactive Interface Tour -->
+    <section id="screenshots" class="section container">
+      <div class="section-head">
+        <div class="motif-bar" aria-hidden="true"></div>
+        <span class="kicker" data-i18n="gal.kicker">Full Interface Tour</span>
+        <h2 data-i18n="gal.title">Every window. Real app screenshots.</h2>
+        <p class="muted" data-i18n="gal.sub">
+          Inspect all 11 real screens from Oxyd — both Dark and Light main views, dialogs, queues, batch patterns, site grabber, file tools, settings, and compact windows.
+        </p>
+      </div>
+
+      <div class="gallery-stage">
+        <div class="gallery-frame">
+          <div class="shot-chrome num">
+            <span id="gallery-title">Main Window (Dark)</span>
+            <span id="gallery-counter">1 / 11</span>
+          </div>
+          <img id="gallery-img" src="assets/screenshots/downloads-dark.png" alt="Oxyd main window dark" loading="eager" />
+        </div>
+        <p class="gallery-caption muted" id="gallery-caption">
+          Virtualized download list, sidebar categories &amp; queues, and one live copper-to-patina lane per connection.
+        </p>
+
+        <!-- 11-Thumbnail Interactive Strip -->
+        <div class="thumb-strip" role="tablist" aria-label="All 11 Oxyd screenshots">
+          <button class="thumb-btn" role="tab" aria-selected="true" data-shot="downloads-dark">
+            <img src="assets/screenshots/downloads-dark.png" alt="" loading="lazy" />
+            <span data-i18n="gal.t1">Main (Dark)</span>
+          </button>
+          <button class="thumb-btn" role="tab" aria-selected="false" data-shot="downloads-light">
+            <img src="assets/screenshots/downloads-light.png" alt="" loading="lazy" />
+            <span data-i18n="gal.t2">Main (Light)</span>
+          </button>
+          <button class="thumb-btn" role="tab" aria-selected="false" data-shot="add-url">
+            <img src="assets/screenshots/add-url-dark.png" alt="" loading="lazy" />
+            <span data-i18n="gal.t3">Add URL</span>
+          </button>
+          <button class="thumb-btn" role="tab" aria-selected="false" data-shot="link-refresh">
+            <img src="assets/screenshots/link-refresh-dark.png" alt="" loading="lazy" />
+            <span data-i18n="gal.t4">Link Refresh</span>
+          </button>
+          <button class="thumb-btn" role="tab" aria-selected="false" data-shot="queue">
+            <img src="assets/screenshots/queue-dark.png" alt="" loading="lazy" />
+            <span data-i18n="gal.t5">Queues</span>
+          </button>
+          <button class="thumb-btn" role="tab" aria-selected="false" data-shot="batch">
+            <img src="assets/screenshots/batch-dark.png" alt="" loading="lazy" />
+            <span data-i18n="gal.t6">Batch</span>
+          </button>
+          <button class="thumb-btn" role="tab" aria-selected="false" data-shot="grabber">
+            <img src="assets/screenshots/grabber-dark.png" alt="" loading="lazy" />
+            <span data-i18n="gal.t7">Site Grabber</span>
+          </button>
+          <button class="thumb-btn" role="tab" aria-selected="false" data-shot="tools">
+            <img src="assets/screenshots/tools-dark.png" alt="" loading="lazy" />
+            <span data-i18n="gal.t8">File Tools</span>
+          </button>
+          <button class="thumb-btn" role="tab" aria-selected="false" data-shot="settings">
+            <img src="assets/screenshots/settings-page-dark.png" alt="" loading="lazy" />
+            <span data-i18n="gal.t9">Settings</span>
+          </button>
+          <button class="thumb-btn" role="tab" aria-selected="false" data-shot="progress">
+            <img src="assets/screenshots/progress-window-dark.png" alt="" loading="lazy" />
+            <span data-i18n="gal.t10">Progress</span>
+          </button>
+          <button class="thumb-btn" role="tab" aria-selected="false" data-shot="mini">
+            <img src="assets/screenshots/mini-window-dark.png" alt="" loading="lazy" />
+            <span data-i18n="gal.t11">Mini Window</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Download Section -->
+    <section id="download" class="section container">
+      <div class="section-head">
+        <div class="motif-bar" aria-hidden="true"></div>
+        <span class="kicker" data-i18n="dl.kicker">Download</span>
+        <h2 data-i18n="dl.title">Free. For Windows and Linux.</h2>
+        <p class="muted" data-i18n="dl.sub">
+          Download official packages from GitHub Releases and verify every installer against `SHA256SUMS.txt`. Per-user Windows NSIS and Linux AppImage update directly in-app.
+        </p>
+      </div>
+
+      <div class="dl-grid">
+        <div class="dl-card" id="card-windows">
+          <div class="dl-head">
+            <h3>Windows 10 / 11 <span class="muted">64-bit</span></h3>
+            <span class="tag accent" id="win-badge" data-i18n="dl.rec">Recommended</span>
+          </div>
+          <p class="muted" data-i18n="dl.winDesc">
+            Per-user NSIS installer needs no admin rights, registers Chrome/Edge native messaging and magnet: links, and supports one-click in-app updates.
+          </p>
+          <div class="dl-links">
+            <a id="dl-win-exe" class="btn primary" href="https://github.com/YosuaPWH/Oxyd-Download-Manager/releases/latest" target="_blank" rel="noopener noreferrer">
+              Setup (.exe)
+            </a>
+            <a id="dl-win-msi" class="btn" href="https://github.com/YosuaPWH/Oxyd-Download-Manager/releases/latest" target="_blank" rel="noopener noreferrer">
+              IT / All users (.msi)
+            </a>
+          </div>
+          <p class="dl-note muted" data-i18n="dl.winNote">
+            Unsigned open-source build — if Windows SmartScreen appears, choose More info → Run anyway.
+          </p>
+        </div>
+
+        <div class="dl-card" id="card-linux">
+          <div class="dl-head">
+            <h3>Linux <span class="muted">x86_64</span></h3>
+            <span class="tag" id="lin-badge">GTK 3 · WebKitGTK 4.1</span>
+          </div>
+          <p class="muted" data-i18n="dl.linDesc">
+            Native packages for Debian, Ubuntu, Mint, Fedora, and openSUSE — or a single portable AppImage for any 64-bit distribution.
+          </p>
+          <div class="dl-links">
+            <a id="dl-lin-deb" class="btn primary" href="https://github.com/YosuaPWH/Oxyd-Download-Manager/releases/latest" target="_blank" rel="noopener noreferrer">
+              Debian / Ubuntu (.deb)
+            </a>
+            <a id="dl-lin-rpm" class="btn" href="https://github.com/YosuaPWH/Oxyd-Download-Manager/releases/latest" target="_blank" rel="noopener noreferrer">
+              Fedora / RHEL (.rpm)
+            </a>
+            <a id="dl-lin-appimage" class="btn" href="https://github.com/YosuaPWH/Oxyd-Download-Manager/releases/latest" target="_blank" rel="noopener noreferrer">
+              AppImage
+            </a>
+          </div>
+          <p class="dl-note muted" data-i18n="dl.linNote">
+            Use native .deb/.rpm browsers for native messaging (Flatpak/Snap sandboxes block local bridges).
+          </p>
+        </div>
+      </div>
+
+      <!-- 2-Column Utility Row: Extension + SHA-256 Verification -->
+      <div class="util-grid">
+        <div class="util-card">
+          <strong data-i18n="dl.extTitle">Companion browser extension</strong>
+          <p class="muted" data-i18n="dl.extDesc">
+            Store-ready archives for Chrome, Edge, Brave, Vivaldi, and Firefox 140+ are bundled with every release, with live per-browser bridge checks inside Settings.
+          </p>
+          <div class="dl-links">
+            <a class="btn sm" href="https://github.com/YosuaPWH/Oxyd-Download-Manager/blob/main/docs/STORE_PUBLISHING.md" target="_blank" rel="noopener noreferrer" data-i18n="dl.extGuide">Extension setup</a>
+            <a class="btn sm" href="https://github.com/YosuaPWH/Oxyd-Download-Manager/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="dl.allAssets">All release files</a>
+          </div>
+        </div>
+
+        <div class="util-card">
+          <div class="util-head">
+            <strong data-i18n="dl.verifyTitle">Verify your download (SHA-256)</strong>
+            <button id="copy-sha" class="btn sm" type="button" data-i18n="cli.copy">Copy</button>
+          </div>
+          <pre class="sha-cmd mono"><code id="sha-code">Get-FileHash .\Oxyd_*_x64-setup.exe -Algorithm SHA256
+# Compare with SHA256SUMS.txt on GitHub Releases</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2-Minute Setup Guide + Troubleshooting -->
+    <section id="guide" class="section container">
+      <div class="section-head">
+        <div class="motif-bar" aria-hidden="true"></div>
+        <span class="kicker" data-i18n="guide.kicker">Setup Guide</span>
+        <h2 data-i18n="guide.title">Up and running in two minutes.</h2>
+        <p class="muted" data-i18n="guide.sub">
+          Install Oxyd, connect your browser extension, and check quick fixes for common desktop quirks.
+        </p>
+      </div>
+
+      <div class="guide-card">
+        <div class="guide-tabs" role="tablist" aria-label="Browser setup tabs">
+          <button class="tab-btn" role="tab" aria-selected="true" data-guide="chromium">Chrome / Edge</button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-guide="brave">Brave / Vivaldi / Thorium</button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-guide="firefox">Firefox 140+</button>
+        </div>
+        <ol class="guide-steps" id="guide-steps"></ol>
+      </div>
+
+      <h3 class="sub-heading" data-i18n="guide.tsTitle">Troubleshooting</h3>
+      <div class="ts-grid">
+        <details>
+          <summary data-i18n="ts.q1">Windows SmartScreen warns about an unknown publisher</summary>
+          <p class="muted" data-i18n="ts.a1">
+            Authenticode certificates are paid, so community releases are unsigned. Click "More info" → "Run anyway", or verify the file against SHA256SUMS.txt first.
+          </p>
+        </details>
+        <details>
+          <summary data-i18n="ts.q2">Browser extension says "Bridge not connected"</summary>
+          <p class="muted" data-i18n="ts.a2">
+            Open Oxyd → Settings → Browser Extension and click "Check &amp; repair native host". On unpacked Chromium loads, paste your extension ID into Settings so the native messaging manifest authorizes it.
+          </p>
+        </details>
+        <details>
+          <summary data-i18n="ts.q3">Flatpak or Snap browser on Linux cannot reach Oxyd</summary>
+          <p class="muted" data-i18n="ts.a3">
+            Flatpak and Snap browser sandboxes block native messaging hosts by default. Install a native .deb or .rpm build of Chrome, Chromium, or Firefox for seamless interception.
+          </p>
+        </details>
+        <details>
+          <summary data-i18n="ts.q4">Another download manager is catching clicks first</summary>
+          <p class="muted" data-i18n="ts.a4">
+            Disable other download manager browser extensions while using Oxyd, or hold Alt+Shift+O when clicking a link to bypass Oxyd for a single file.
+          </p>
+        </details>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq" class="section container">
+      <div class="section-head">
+        <div class="motif-bar" aria-hidden="true"></div>
+        <span class="kicker">FAQ</span>
+        <h2 data-i18n="faq.title">Questions, answered.</h2>
+      </div>
+
+      <div class="faq-list">
+        <details open>
+          <summary data-i18n="faq.q1">Is Oxyd really free and private?</summary>
+          <p class="muted" data-i18n="faq.a1">
+            Yes. Oxyd is released under the MIT License with zero ads, zero accounts, and zero telemetry. Session cookies are only read when needed for authenticated downloads, encrypted with DPAPI on Windows (0600 database on Linux), never forwarded across redirects, and erased immediately when a download finishes.
+          </p>
+        </details>
+        <details>
+          <summary data-i18n="faq.q2">How does Oxyd resume an expired download link?</summary>
+          <p class="muted" data-i18n="faq.a2">
+            Right-click any paused or failed download and select "Get a new link from the browser". Oxyd opens the source page and waits; click the download link again and Oxyd attaches the fresh URL and cookies to the existing download, continuing from the last byte once the file size matches.
+          </p>
+        </details>
+        <details>
+          <summary data-i18n="faq.q3">Why is tray memory only ~21 MB if it uses Tauri?</summary>
+          <p class="muted" data-i18n="faq.a3">
+            Closing Oxyd's main window destroys its WebView processes completely while keeping the pure Rust download engine alive in the system tray. Reopening the window takes about 0.1–0.2 seconds.
+          </p>
+        </details>
+        <details>
+          <summary data-i18n="faq.q4">Do I need to install yt-dlp, ffmpeg, or Deno manually?</summary>
+          <p class="muted" data-i18n="faq.a4">
+            No. Oxyd fetches checksum-verified copies on demand the first time you download a web video or run a media tool, and keeps yt-dlp up to date automatically (or lets you point to your own binaries in Settings).
+          </p>
+        </details>
+        <details>
+          <summary data-i18n="faq.q5">Can I build Oxyd from source myself?</summary>
+          <p class="muted" data-i18n="faq.a5">
+            Yes. Every line of Rust, Svelte, and extension code is open source on GitHub. Clone the repo and build with Node 20+, Rust, and Tauri v2 in a single command.
+          </p>
+        </details>
+      </div>
+    </section>
+
+    <!-- Final CTA Band -->
+    <section class="final-cta container">
+      <div class="motif-rule" aria-hidden="true"></div>
+      <div class="final-cta-inner">
+        <img class="final-logo" src="assets/logo.png" width="52" height="52" alt="" />
+        <h2>
+          <span data-i18n="hero.title1">Split the load.</span>
+          <span class="patina-text" data-i18n="hero.title2">Keep the calm.</span>
+        </h2>
+        <p class="muted" data-i18n="cta.sub">
+          Free, open source, and ready for Windows and Linux.
+        </p>
+        <div class="hero-actions center">
+          <a id="final-dl" class="btn primary lg" href="#download" data-i18n="hero.cta">Download Oxyd</a>
+          <a class="btn lg" href="https://github.com/YosuaPWH/Oxyd-Download-Manager" target="_blank" rel="noopener noreferrer" data-i18n="hero.starGh">Star on GitHub</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer container">
+    <div class="footer-grid">
+      <div class="footer-brand">
+        <a class="brand" href="#top">
+          <img src="assets/logo.png" width="24" height="24" alt="" />
+          <span>Oxyd Download Manager</span>
+        </a>
+        <p class="muted" data-i18n="foot.tag">
+          Fast, calm, crash-safe downloads for Windows and Linux. Released under the MIT License.
+        </p>
+      </div>
+
+      <div class="footer-col">
+        <strong data-i18n="foot.colProd">Product</strong>
+        <a href="#live-demo" data-i18n="nav.demo">Live Demo</a>
+        <a href="#features" data-i18n="nav.features">Features</a>
+        <a href="#screenshots" data-i18n="nav.screenshots">Screenshots</a>
+        <a href="#cli-mcp">CLI &amp; MCP</a>
+      </div>
+
+      <div class="footer-col">
+        <strong data-i18n="foot.colGet">Download</strong>
+        <a href="#download">Windows (.exe / .msi)</a>
+        <a href="#download">Linux (.deb / .rpm / AppImage)</a>
+        <a href="#guide" data-i18n="nav.guide">Setup Guide</a>
+        <a href="https://github.com/YosuaPWH/Oxyd-Download-Manager/releases" target="_blank" rel="noopener noreferrer" data-i18n="foot.releases">GitHub Releases</a>
+      </div>
+
+      <div class="footer-col">
+        <strong data-i18n="foot.colProj">Project</strong>
+        <a href="https://github.com/YosuaPWH/Oxyd-Download-Manager" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/YosuaPWH/Oxyd-Download-Manager/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer" data-i18n="foot.privacy">Privacy Policy</a>
+        <a href="https://github.com/YosuaPWH/Oxyd-Download-Manager/blob/main/docs/IMPROVEMENTS.md" target="_blank" rel="noopener noreferrer" data-i18n="foot.notes">Architecture Notes</a>
+        <a href="https://github.com/YosuaPWH/Oxyd-Download-Manager/issues" target="_blank" rel="noopener noreferrer" data-i18n="foot.issues">Issues</a>
+      </div>
+    </div>
+
+    <p class="disclaimer faint" data-i18n="foot.disclaimer">
+      Oxyd Download Manager is an independent open-source project and is not affiliated with, endorsed by, or derived from Internet Download Manager (Tonec Inc.).
+    </p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
