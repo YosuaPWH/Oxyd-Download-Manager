@@ -336,7 +336,7 @@ appearance and language changes while Settings is open.
 | Notifications & sounds | Desktop notifications and completion tone |
 | Security | Optional local scans using Microsoft Defender on Windows or ClamAV on Linux |
 | Advanced | Settings and download list backups, diagnostic ZIP, application data folder |
-| Keyboard shortcuts and About | Shortcut reference, version, license, GitHub releases and source code |
+| Keyboard shortcuts and About | Shortcut reference, version, in-app update checks, license, GitHub releases and source code |
 
 **Download list backup.** Exports include portable URLs, names and timestamps. Import adds paused
 entries and skips matching URLs and names. Files, browser cookies, and partial downloads are
@@ -660,6 +660,10 @@ sockets.
 
 ## Documentation
 
+- [docs/STORE_PUBLISHING.md](docs/STORE_PUBLISHING.md): how to sign releases for the in-app
+  updater and package/publish the browser extensions to Firefox AMO, Edge Add-ons, and the
+  Chrome Web Store.
+- [PRIVACY.md](PRIVACY.md): privacy policy for the desktop app and browser extension.
 - [CLAUDE.md](CLAUDE.md): what Oxyd is for, the rules its design follows, how to check a
   change, and what is known to be unfinished or untested.
 - [docs/design/redesign-board.html](docs/design/redesign-board.html): the feature analysis

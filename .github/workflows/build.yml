@@ -60,6 +60,10 @@ jobs:
       # bundles the NSIS setup (target/release/bundle/nsis) and the MSI (bundle/msi).
       - name: Build installer
         shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          OXYD_UPDATER_PUBKEY: ${{ secrets.OXYD_UPDATER_PUBKEY }}
         run: ./scripts/build-installer.ps1
 
       - name: Collect release files
@@ -74,14 +78,16 @@ jobs:
           $installer = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
           if (-not $installer) { throw "installer not found in target/release/bundle/nsis" }
           Copy-Item $installer.FullName "$out/Oxyd-Setup-$version.exe"
+          $installerSig = "$($installer.FullName).sig"
+          if (Test-Path $installerSig) { Copy-Item $installerSig "$out/Oxyd-Setup-$version.exe.sig" }
 
           # Pre-release versions (0.2.0-beta.1) are not valid MSI versions: NSIS only.
           $msi = Get-ChildItem target/release/bundle/msi/*.msi -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($msi) { Copy-Item $msi.FullName "$out/Oxyd-Setup-$version.msi" }
           elseif ($version -notmatch '-') { throw "MSI not found in target/release/bundle/msi" }
 
-          # The unpacked extension for "Load unpacked" in Chrome/Edge (same on every OS).
-          Compress-Archive -Path extension/build/* -DestinationPath "$out/Oxyd-Extension-$version.zip"
+          # Store-ready and unpacked extension archives (POSIX-path ZIPs built by extension/scripts/package.mjs).
+          Copy-Item extension/dist/*.zip $out -Force
 
           Push-Location $out
           Get-FileHash -Algorithm SHA256 (Get-ChildItem -File | Where-Object Name -ne 'SHA256SUMS.txt') |
@@ -150,6 +156,10 @@ jobs:
       # RPM versions cannot contain "-", so pre-release versions (0.3.0-beta.1) get no .rpm,
       # like they get no MSI on Windows.
       - name: Build packages
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          OXYD_UPDATER_PUBKEY: ${{ secrets.OXYD_UPDATER_PUBKEY }}
         run: |
           version=$(jq -r .version app/src-tauri/tauri.conf.json)
           case "$version" in
@@ -170,7 +180,9 @@ jobs:
             *-*) ;;
             *) cp "$(ls $bundle/rpm/*.rpm | head -1)" "out/Oxyd-$version-x86_64.rpm" ;;
           esac
-          cp "$(ls $bundle/appimage/*.AppImage | head -1)" "out/Oxyd-$version-x86_64.AppImage"
+          appimage="$(ls $bundle/appimage/*.AppImage | head -1)"
+          cp "$appimage" "out/Oxyd-$version-x86_64.AppImage"
+          if [ -f "${appimage}.sig" ]; then cp "${appimage}.sig" "out/Oxyd-$version-x86_64.AppImage.sig"; fi
           chmod +x out/*.AppImage
           (cd out && sha256sum -- * > SHA256SUMS.txt)
 
@@ -202,6 +214,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
       - uses: actions/download-artifact@v4
         with:
           name: ${{ needs.installer.outputs.artifact }}
@@ -211,6 +229,19 @@ jobs:
         with:
           name: ${{ needs.linux.outputs.artifact }}
           path: out
+
+      - name: Generate updater manifest when signed artifacts exist
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          version=$(jq -r .version app/src-tauri/tauri.conf.json)
+          node scripts/generate-updater-manifest.mjs \
+            --dir out \
+            --version "$version" \
+            --repo "$REPO" \
+            --tag "$TAG" \
+            --out out/latest.json
 
       - name: One checksum file for all platforms
         run: |

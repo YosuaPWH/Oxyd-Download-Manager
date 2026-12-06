@@ -47,6 +47,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: npm run package
+      - run: node --test ../scripts/generate-updater-manifest.test.mjs
 
   app-ui:
     runs-on: ubuntu-latest
