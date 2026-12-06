@@ -1,19 +1,24 @@
 name: Build installer
 
-# Builds the installers for every push to main and attaches them to the run as artifacts
-# (Actions tab -> the run -> Artifacts):
-#   - Windows: NSIS setup .exe and .msi
-#   - Linux: .deb, .rpm and .AppImage
-# Use "Run workflow" to build any branch.
+# Builds Windows (NSIS .exe, .msi) and Linux (.deb, .rpm, .AppImage) installers and publishes
+# them to GitHub Releases whenever a version tag is pushed:
+#   git tag v0.5.0 && git push origin v0.5.0
 #
-# Pushing a tag such as v0.1.0 also publishes a GitHub Release with all installers, the
-# extension and the checksums. The tag must match the version in tauri.conf.json:
-#   git tag v0.1.0 && git push origin v0.1.0
+# Regular pushes to main do NOT run full installer builds (saving CI minutes and artifact quota).
+# Use "Run workflow" (workflow_dispatch) to build on demand for all platforms, Windows only, or Linux only.
 on:
   push:
-    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      platform:
+        description: "Platform(s) to build"
+        type: choice
+        default: all
+        options:
+          - all
+          - windows
+          - linux
 
 # A newer push makes the build of an older commit pointless.
 concurrency:
@@ -26,6 +31,7 @@ permissions:
 jobs:
   installer:
     name: Windows installers (NSIS and MSI)
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'windows'
     runs-on: windows-latest
     timeout-minutes: 45
     outputs:
@@ -114,10 +120,11 @@ jobs:
           name: ${{ steps.collect.outputs.name }}
           path: out/*
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 1
 
   linux:
     name: Linux packages (deb, rpm, AppImage)
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'linux'
     # The oldest supported Ubuntu keeps the AppImage and .deb working on older glibc.
     runs-on: ubuntu-22.04
     timeout-minutes: 45
@@ -138,7 +145,7 @@ jobs:
       - name: Install system libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
             librsvg2-dev patchelf libfuse2 file
 
       - uses: dtolnay/rust-toolchain@stable
@@ -204,7 +211,7 @@ jobs:
           name: ${{ steps.collect.outputs.name }}
           path: out/*
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 1
 
   release:
     name: GitHub release
