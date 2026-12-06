@@ -7,7 +7,7 @@
   "use strict";
 
   const REPO = "YosuaPWH/Oxyd-Download-Manager";
-  const FALLBACK_VERSION = "v0.4.0";
+  const FALLBACK_VERSION = "v1.0.0";
 
   const I18N = {
     en: {

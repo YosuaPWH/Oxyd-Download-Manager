@@ -4022,7 +4022,7 @@ dependencies = [
 
 [[package]]
 name = "oxyd-app"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "directories 5.0.1",
@@ -4055,7 +4055,7 @@ dependencies = [
 
 [[package]]
 name = "oxyd-bridge"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "directories 5.0.1",
  "oxyd-protocol",
@@ -4069,7 +4069,7 @@ dependencies = [
 
 [[package]]
 name = "oxyd-cli"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -4084,7 +4084,7 @@ dependencies = [
 
 [[package]]
 name = "oxyd-core"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "bytes",
  "directories 5.0.1",
@@ -4114,7 +4114,7 @@ dependencies = [
 
 [[package]]
 name = "oxyd-protocol"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6150,7 +6150,7 @@ dependencies = [
 
 [[package]]
 name = "test-server"
-version = "0.4.0"
+version = "1.0.0"
 dependencies = [
  "axum 0.7.9",
  "bytes",
