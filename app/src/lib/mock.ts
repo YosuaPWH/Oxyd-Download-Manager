@@ -374,7 +374,7 @@ export function installMock() {
             systemLanguage,
             http3: false,
             categoryDirectories: { video: "Video", music: "Musik", image: "Gambar", document: "Dokumen", archive: "Arsip", program: "Program", other: "Lainnya" },
-            version: "0.4.0", dataDir: "C:\\Users\\me\\AppData\\Local\\Oxyd" };
+            version: "1.0.0", dataDir: "C:\\Users\\me\\AppData\\Local\\Oxyd" };
         }
         case "pending_downloads":
           // `?video` opens the "Download video" dialog as if the browser sent a video.
@@ -421,7 +421,7 @@ export function installMock() {
           if (mockUpdate === "install" || mockUpdate === "manual") {
             return {
               status: "available",
-              currentVersion: "0.4.0",
+              currentVersion: "1.0.0",
               latestVersion: "0.5.0",
               notes: "In-app update checks and store-ready browser extensions.",
               publishedAt: "2026-12-06T00:00:00Z",
@@ -431,7 +431,7 @@ export function installMock() {
           }
           return {
             status: a.manual ? "up_to_date" : "skipped",
-            currentVersion: "0.4.0",
+            currentVersion: "1.0.0",
             latestVersion: null,
             notes: null,
             publishedAt: null,
