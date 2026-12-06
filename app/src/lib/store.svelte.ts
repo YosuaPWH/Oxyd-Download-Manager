@@ -1,4 +1,4 @@
-import { api, errorMessage, type AppInfo, onClipboard, onEngineEvent, onMiniChanged, onPending, onRefresh, onResync, onSettingsChanged } from "./api";
+import { api, errorMessage, type AppInfo, onClipboard, onEngineEvent, onMiniChanged, onPending, onRefresh, onResync, onSettingsChanged, onUpdateProgress } from "./api";
 import { errorText, i18n, t } from "./i18n.svelte";
 import { playDone } from "./sound";
 import type {
@@ -10,6 +10,8 @@ import type {
   Queue,
   Settings,
   Status,
+  UpdateInfo,
+  UpdateProgress,
   VideoProbe,
 } from "./types";
 
@@ -101,6 +103,10 @@ export const app = $state({
   refreshing: null as string | null,
   version: "",
   info: null as AppInfo | null,
+  /** Available update reported by the passive or manual check. */
+  update: null as UpdateInfo | null,
+  updateDismissed: false,
+  updateProgress: null as UpdateProgress | null,
 });
 
 export function saveLayout() {
@@ -398,6 +404,12 @@ export async function init() {
       if (r.ok) app.notice = t("refresh.done");
       else app.error = errorText(r.code) ?? r.message ?? t("err.title");
     }),
+    onUpdateProgress((progress) => {
+      app.updateProgress = progress;
+      if (progress.state === "error" && progress.message) {
+        app.error = progress.message;
+      }
+    }),
   ]);
   const [refreshing, queues, mini] = await Promise.all([
     api.refreshTarget(),
@@ -409,6 +421,14 @@ export async function init() {
   app.queues = queues ?? [];
   app.mini = !!mini;
   app.refreshing = refreshing;
+  if (app.settings?.checkUpdates) {
+    void api.checkUpdate(false).then((info) => {
+      if (info.status === "available") {
+        app.update = info;
+        app.updateDismissed = false;
+      }
+    }).catch(() => {});
+  }
 }
 
 /** Wait for the next link clicked in the browser and use it for download `d`. */

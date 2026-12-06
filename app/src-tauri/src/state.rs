@@ -85,6 +85,7 @@ pub struct AppState {
     pub progress_wanted: Mutex<Vec<(String, u8)>>,
     /// Wakes the loop that opens progress windows, which sleeps while the list is empty.
     pub progress_wake: tokio::sync::Notify,
+    pub updater: crate::updater::UpdaterState,
 }
 
 impl AppState {
@@ -96,6 +97,7 @@ impl AppState {
             refresh: Mutex::new(None),
             progress_wanted: Mutex::new(Vec::new()),
             progress_wake: tokio::sync::Notify::new(),
+            updater: crate::updater::UpdaterState::default(),
         }
     }
 

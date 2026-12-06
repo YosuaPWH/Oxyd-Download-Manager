@@ -217,6 +217,8 @@ export interface Settings {
   sound: boolean;
   /** Open a progress window for every download that starts right away. */
   progressWindow: boolean;
+  /** Check GitHub Releases once a day when the main window opens. */
+  checkUpdates: boolean;
 }
 
 export const ACCENTS = ["oxide", "copper", "azure", "violet", "rose", "graphite"] as const;
@@ -288,4 +290,21 @@ export type EngineEvent =
 export interface CmdError {
   code: string;
   message: string;
+}
+
+export interface UpdateInfo {
+  status: "up_to_date" | "available" | "skipped";
+  currentVersion: string;
+  latestVersion: string | null;
+  notes: string | null;
+  publishedAt: string | null;
+  releaseUrl: string;
+  canInstall: boolean;
+}
+
+export interface UpdateProgress {
+  state: "downloading" | "installing" | "error";
+  downloaded: number;
+  total: number | null;
+  message: string | null;
 }

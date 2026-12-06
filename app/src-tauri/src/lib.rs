@@ -9,6 +9,7 @@ mod native_host;
 mod progress_size;
 mod settings_io;
 mod state;
+mod updater;
 
 use std::sync::OnceLock;
 
@@ -259,6 +260,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--background"]),
@@ -316,6 +318,9 @@ pub fn run() {
             commands::open_project,
             commands::open_releases,
             commands::open_data_directory,
+            updater::check_update,
+            updater::install_update,
+            updater::open_release_url,
             commands::browser_status,
             commands::repair_browser,
             settings_io::export_settings,

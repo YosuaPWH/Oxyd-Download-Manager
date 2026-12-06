@@ -72,6 +72,19 @@
   const totalSpeed = $derived(overview.running.reduce((s, d) => s + d.speed, 0));
   const pending = $derived(app.pending[0] ?? null);
   const refreshing = $derived(app.downloads.find((d) => d.id === app.refreshing));
+  let confirmUpdateInstall = $state(false);
+  let updateBusy = $state(false);
+
+  async function triggerUpdateInstall() {
+    if (overview.activeCount > 0 && !confirmUpdateInstall) {
+      confirmUpdateInstall = true;
+      return;
+    }
+    confirmUpdateInstall = false;
+    updateBusy = true;
+    await run(api.installUpdate);
+    updateBusy = false;
+  }
 
   const heading = $derived(
     app.queue
@@ -484,6 +497,48 @@
       {/if}
     </div>
   {/each}
+
+  {#if app.update?.status === "available" && !app.updateDismissed}
+    {@const u = app.update}
+    {@const prog = app.updateProgress}
+    <div class="toast" role="status">
+      <span class="text">
+        <strong class="ellipsis">Oxyd <span class="num">v{u.latestVersion}</span></strong>
+        {#if prog?.state === "downloading"}
+          <span class="muted">
+            {t("set.updateDownloading")}
+            {#if prog.total}
+              · <span class="num">{fmt.bytes(prog.downloaded)} / {fmt.bytes(prog.total)}</span>
+            {/if}
+          </span>
+          {#if prog.total}
+            <span class="jobtrack"><span style:width="{Math.min(100, (prog.downloaded / prog.total) * 100)}%"></span></span>
+          {/if}
+        {:else if prog?.state === "installing"}
+          <span class="muted">{t("set.updateInstalling")}</span>
+        {:else if confirmUpdateInstall}
+          <span class="muted">{t("set.updateActiveWarn")}</span>
+        {:else}
+          <span class="muted">{t("set.updateAvailable")}</span>
+        {/if}
+      </span>
+      {#if !updateBusy && prog?.state !== "downloading" && prog?.state !== "installing"}
+        {#if u.canInstall}
+          <button class="primary" onclick={triggerUpdateInstall}>
+            {confirmUpdateInstall ? t("set.updateConfirm") : t("set.updateInstall")}
+          </button>
+          {#if confirmUpdateInstall}
+            <button onclick={() => (confirmUpdateInstall = false)}>{t("new.cancel")}</button>
+          {/if}
+        {:else}
+          <button class="primary" onclick={() => void run(() => api.openReleaseUrl(u.releaseUrl))}>
+            {t("set.openRelease")}
+          </button>
+        {/if}
+        <button class="icon" aria-label={t("clip.dismiss")} onclick={() => ((app.updateDismissed = true), (confirmUpdateInstall = false))}><Icon name="x" size={14} /></button>
+      {/if}
+    </div>
+  {/if}
 
   {#if app.finished}
     {@const f = app.finished}
