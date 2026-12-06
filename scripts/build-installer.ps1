@@ -26,9 +26,9 @@ try {
     New-Item -ItemType Directory -Force $bin | Out-Null
     Copy-Item "target\release\oxyd-bridge.exe" (Join-Path $bin "oxyd-bridge-$triple.exe") -Force
 
-    Write-Host "==> building extensions"
+    Write-Host "==> building and packaging extensions"
     Invoke-BuildCommand npm @("--prefix", "extension", "ci")
-    Invoke-BuildCommand npm @("--prefix", "extension", "run", "build")
+    Invoke-BuildCommand npm @("--prefix", "extension", "run", "package")
 
     # WiX uses a manifest with a path relative to the installed sidecar.
     $hostDir = Join-Path $root "app\src-tauri\native-host"
@@ -41,6 +41,10 @@ try {
     $bundles = if ($version -match "-") { "nsis" } else { "nsis,msi" }
     Write-Host "==> building installers ($bundles)"
     $tauriArgs = @("tauri", "build", "--bundles", $bundles, "--config", "src-tauri/tauri.bundle.json")
+    if ($env:TAURI_SIGNING_PRIVATE_KEY) {
+        Write-Host "==> updater signing key detected; creating signed updater artifacts"
+        $tauriArgs += @("--config", "src-tauri/tauri.updater.json")
+    }
     $previousRustFlags = $env:RUSTFLAGS
     Push-Location app
     try {
@@ -60,8 +64,10 @@ try {
     Get-ChildItem $installerPaths -ErrorAction SilentlyContinue | ForEach-Object {
         Write-Host ("installer: {0} ({1:N1} MB)" -f $_.FullName, ($_.Length / 1MB))
     }
-    Write-Host "Chromium extension: $(Join-Path $root 'extension\build')"
+    Write-Host "Chromium extension (unpacked): $(Join-Path $root 'extension\build')"
+    Write-Host "Chromium extension (store): $(Join-Path $root 'extension\build-store')"
     Write-Host "Firefox extension: $(Join-Path $root 'extension\build-firefox')"
+    Write-Host "Extension archives: $(Join-Path $root 'extension\dist')"
 } finally {
     Pop-Location
 }

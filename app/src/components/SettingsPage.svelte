@@ -2,12 +2,12 @@
   import { isTauri } from "@tauri-apps/api/core";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onMount } from "svelte";
-  import { api, errorMessage, onEngineEvent, type BrowserStatus } from "../lib/api";
+  import { api, errorMessage, onEngineEvent, onUpdateProgress, type BrowserStatus } from "../lib/api";
   import * as fmt from "../lib/format";
   import { t, type Key } from "../lib/i18n.svelte";
   import { app, saveSettings } from "../lib/store.svelte";
   import mark from "../../src-tauri/icons/source.svg";
-  import { ACCENTS, type Category, type Queue, type Settings, type ToolStatus } from "../lib/types";
+  import { ACCENTS, type Category, type Queue, type Settings, type ToolStatus, type UpdateInfo, type UpdateProgress } from "../lib/types";
 
   import Icon from "./Icon.svelte";
   import QueueDialog from "./QueueDialog.svelte";
@@ -76,7 +76,10 @@
       "set.downloadList", "set.listBackupHint", "set.diagnostics", "set.diagnosticsHint", "set.exportZip",
     ] },
     { id: "shortcuts", title: "set.shortcuts", icon: "all", keys: ["tb.add", "tb.batchHint", "search.placeholder"] },
-    { id: "about", title: "set.about", icon: "other", keys: ["set.version", "set.sourceCode", "set.releases"] },
+    { id: "about", title: "set.about", icon: "other", keys: [
+      "set.version", "set.sourceCode", "set.releases", "set.updates",
+      "set.autoCheckUpdates", "set.autoCheckUpdatesHint", "set.checkUpdates",
+    ] },
   ] as const satisfies readonly {
     id: string; title: Key; icon: string; keys: readonly Key[]; terms?: readonly string[];
   }[];
@@ -161,6 +164,34 @@
   let fileBusy = $state(false);
   let queueEdit = $state<Queue | null>(null);
   let queues = $state<Queue[]>([]);
+  let updateInfo = $state<UpdateInfo | null>(null);
+  let updateProgress = $state<UpdateProgress | null>(null);
+  let updateBusy = $state(false);
+  let confirmInstall = $state(false);
+
+  async function checkUpdatesNow() {
+    updateBusy = true;
+    confirmInstall = false;
+    updateProgress = null;
+    await action(async () => {
+      updateInfo = await api.checkUpdate(true);
+    });
+    updateBusy = false;
+  }
+
+  async function installUpdateNow() {
+    if (!confirmInstall) {
+      const list = await api.list().catch(() => []);
+      if (list.some((d) => d.status === "downloading" || d.status === "probing")) {
+        confirmInstall = true;
+        return;
+      }
+    }
+    confirmInstall = false;
+    updateBusy = true;
+    await action(api.installUpdate);
+    updateBusy = false;
+  }
 
   async function action(task: () => Promise<unknown>) {
     error = null;
@@ -300,6 +331,10 @@
     const listeners = [
       onEngineEvent((event) => {
         if (event.type === "queues") queues = event.queues;
+      }),
+      onUpdateProgress((progress) => {
+        updateProgress = progress;
+        if (progress.state === "error" && progress.message) error = progress.message;
       }),
     ];
     if (isTauri()) {
@@ -492,6 +527,7 @@
         {@render group(null, shortcuts)}
       {:else if section?.id === "about"}
         {@render group(null, about)}
+        {@render group(t("set.updates"), updates)}
       {/if}
     </div>
   </main>
@@ -975,6 +1011,69 @@
   </div>
 {/snippet}
 
+{#snippet updates()}
+  <label class="item">
+    <span>{t("set.autoCheckUpdates")}<small class="hint">{t("set.autoCheckUpdatesHint")}</small></span>
+    <input type="checkbox" class="switch" role="switch" bind:checked={s.checkUpdates} />
+  </label>
+  <div class="item">
+    <span>
+      {#if updateInfo?.status === "available"}
+        <span>{t("set.updateAvailable")}: <strong class="num">v{updateInfo.latestVersion}</strong></span>
+        {#if !updateInfo.canInstall}
+          <small class="hint">{t("set.updateManualHint")}</small>
+        {:else if confirmInstall}
+          <small class="hint">{t("set.updateActiveWarn")}</small>
+        {/if}
+      {:else if updateInfo?.status === "up_to_date"}
+        <span class="tool-status available">{t("set.appUpToDate")}</span>
+      {:else}
+        <span>{t("set.version")} <span class="num">{app.version}</span></span>
+      {/if}
+    </span>
+    <div class="field">
+      {#if updateInfo?.status === "available"}
+        {#if updateInfo.canInstall}
+          <button class="primary" onclick={installUpdateNow} disabled={updateBusy}>
+            {#if updateProgress?.state === "downloading"}
+              {t("set.updateDownloading")}
+            {:else if updateProgress?.state === "installing"}
+              {t("set.updateInstalling")}
+            {:else if confirmInstall}
+              {t("set.updateConfirm")}
+            {:else}
+              {t("set.updateInstall")}
+            {/if}
+          </button>
+          {#if confirmInstall && !updateBusy}
+            <button onclick={() => (confirmInstall = false)}>{t("new.cancel")}</button>
+          {/if}
+        {:else}
+          <button class="primary" onclick={() => updateInfo && action(() => api.openReleaseUrl(updateInfo!.releaseUrl))}>
+            {t("set.openRelease")}
+          </button>
+        {/if}
+      {/if}
+      <button onclick={checkUpdatesNow} disabled={updateBusy}>
+        {updateBusy && !updateProgress ? t("set.checkingUpdates") : t("set.checkUpdates")}
+      </button>
+    </div>
+  </div>
+  {#if updateProgress?.state === "downloading" && updateProgress.total}
+    <div class="item wide">
+      <span class="hint">
+        {t("set.updateDownloading")} <span class="num">{fmt.bytes(updateProgress.downloaded)} / {fmt.bytes(updateProgress.total)}</span>
+      </span>
+      <span class="update-track"><span style:width="{Math.min(100, (updateProgress.downloaded / updateProgress.total) * 100)}%"></span></span>
+    </div>
+  {/if}
+  {#if updateInfo?.status === "available" && updateInfo.notes}
+    <div class="item wide">
+      <small class="hint update-notes">{updateInfo.notes}</small>
+    </div>
+  {/if}
+{/snippet}
+
 <style>
   .settings-shell {
     display: grid;
@@ -1152,4 +1251,7 @@
   .about { display: grid; justify-items: center; text-align: center; gap: 9px; padding: 32px 0; }
   .about strong { font-size: 20px; }
   .about .field { justify-content: center; margin-top: 5px; }
+  .update-track { height: 4px; border-radius: 2px; background: var(--rule); overflow: hidden; }
+  .update-track > span { display: block; height: 100%; background: var(--accent); transition: width 150ms linear; }
+  .update-notes { white-space: pre-line; overflow-wrap: anywhere; }
 </style>

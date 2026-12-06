@@ -15,6 +15,8 @@ import type {
   RefreshResult,
   Settings,
   ToolStatus,
+  UpdateInfo,
+  UpdateProgress,
   VideoProbe,
 } from "./types";
 
@@ -66,6 +68,9 @@ export const api = {
   openProject: () => invoke<void>("open_project"),
   appInfo: () => invoke<AppInfo>("app_info"),
   openReleases: () => invoke<void>("open_releases"),
+  openReleaseUrl: (url: string) => invoke<void>("open_release_url", { url }),
+  checkUpdate: (manual: boolean) => invoke<UpdateInfo>("check_update", { manual }),
+  installUpdate: () => invoke<void>("install_update"),
   openDataDirectory: () => invoke<void>("open_data_directory"),
   browserStatus: () => invoke<BrowserStatus[]>("browser_status"),
   repairBrowser: () => invoke<void>("repair_browser"),
@@ -155,4 +160,8 @@ export function onMiniChanged(cb: (open: boolean) => void): Promise<UnlistenFn> 
 
 export function onSettingsChanged(cb: (settings: Settings) => void): Promise<UnlistenFn> {
   return listen<Settings>("oxyd://settings", (e) => cb(e.payload));
+}
+
+export function onUpdateProgress(cb: (progress: UpdateProgress) => void): Promise<UnlistenFn> {
+  return listen<UpdateProgress>("oxyd://update", (e) => cb(e.payload));
 }

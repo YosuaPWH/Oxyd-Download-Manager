@@ -226,6 +226,11 @@ impl Manager {
             .clone()
     }
 
+    /// Shared HTTP client configured with the user's proxy and connection settings.
+    pub fn http_client(&self) -> Client {
+        self.client()
+    }
+
     fn client(&self) -> Client {
         self.client
             .read()

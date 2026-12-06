@@ -84,6 +84,8 @@ pub struct Settings {
     pub sound: bool,
     /// Open a small progress window for every download that starts right away.
     pub progress_window: bool,
+    /// Check GitHub releases once a day when the main window opens.
+    pub check_updates: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -231,6 +233,7 @@ impl Default for Settings {
             glass: true,
             sound: true,
             progress_window: true,
+            check_updates: true,
         }
     }
 }
@@ -342,6 +345,6 @@ mod tests {
         assert_eq!(s.connections, 4);
         assert_eq!(s.connection, ConnectionSettings::default());
         assert!(s.schedule.days.is_empty());
-        assert!(s.glass && s.sound);
+        assert!(s.glass && s.sound && s.check_updates);
     }
 }

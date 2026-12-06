@@ -521,6 +521,25 @@ mod tests {
     }
 
     #[test]
+    fn installer_native_host_template_matches_extension_ids() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../installer/native-host/com.oxyd.bridge.json.template");
+        let raw = std::fs::read_to_string(path).unwrap();
+        let template: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        let origins: Vec<String> = template["allowed_origins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect();
+        let expected: Vec<String> = EXTENSION_IDS
+            .iter()
+            .map(|id| format!("chrome-extension://{id}/"))
+            .collect();
+        assert_eq!(origins, expected);
+    }
+
+    #[test]
     fn rejects_bad_messages() {
         assert!(matches!(
             decode(br#"{"v":2,"type":"ping"}"#),

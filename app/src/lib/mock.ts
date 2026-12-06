@@ -243,6 +243,7 @@ let settings: Settings = {
   glass: true,
   sound: true,
   progressWindow: true,
+  checkUpdates: true,
 };
 
 let queues: Queue[] = [
@@ -404,6 +405,36 @@ export function installMock() {
             { tool: "deno", path: toolsReady ? "deno.exe" : null, version: toolsReady ? "2.0" : null, managed: toolsReady },
           ];
         case "update_ytdlp":
+          return null;
+        case "check_update": {
+          // `?update` simulates an available release in the mock UI.
+          const mockUpdate = new URLSearchParams(location.search).get("update");
+          if (mockUpdate === "install" || mockUpdate === "manual") {
+            return {
+              status: "available",
+              currentVersion: "0.4.0",
+              latestVersion: "0.5.0",
+              notes: "In-app update checks and store-ready browser extensions.",
+              publishedAt: "2026-12-06T00:00:00Z",
+              releaseUrl: "https://github.com/YosuaPWH/Oxyd-Download-Manager/releases/tag/v0.5.0",
+              canInstall: mockUpdate === "install",
+            };
+          }
+          return {
+            status: a.manual ? "up_to_date" : "skipped",
+            currentVersion: "0.4.0",
+            latestVersion: null,
+            notes: null,
+            publishedAt: null,
+            releaseUrl: "https://github.com/YosuaPWH/Oxyd-Download-Manager/releases/latest",
+            canInstall: false,
+          };
+        }
+        case "install_update":
+          void emit("oxyd://update", { state: "downloading", downloaded: 4 * MB, total: 8 * MB, message: null });
+          setTimeout(() => void emit("oxyd://update", { state: "installing", downloaded: 8 * MB, total: 8 * MB, message: null }), 400);
+          return null;
+        case "open_release_url":
           return null;
         case "refresh_target":
           return null;
