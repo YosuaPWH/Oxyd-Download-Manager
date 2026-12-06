@@ -1,11 +1,8 @@
-name: Deploy Landing Page
+name: Deploy Landing Page (GitHub Pages)
 
+# Manual trigger only — production landing page is hosted on Coolify (oxyd.wiselabs.id),
+# so pushes to site/** do not burn GitHub Actions minutes automatically.
 on:
-  push:
-    branches: ["main"]
-    paths:
-      - "site/**"
-      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:

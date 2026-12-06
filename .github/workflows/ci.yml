@@ -1,15 +1,105 @@
 name: CI
 
+# Skip CI completely for docs, markdown, and static landing page edits to save runner minutes.
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "site/**"
+      - "LICENSE"
+      - "PRIVACY.md"
   pull_request:
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "site/**"
+      - "LICENSE"
+      - "PRIVACY.md"
+  workflow_dispatch:
+
+# Cancel superseded runs on the same PR branch while letting main runs complete.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
 
 jobs:
-  rust:
-    runs-on: windows-latest
+  changes:
+    name: Detect changed areas
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+      js: ${{ steps.filter.outputs.js }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Classify changed paths
+        id: filter
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            echo "js=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+            FILES=$(git diff --name-only "$BASE...HEAD" || true)
+          else
+            BEFORE="${{ github.event.before }}"
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+              echo "rust=true" >> "$GITHUB_OUTPUT"
+              echo "js=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            FILES=$(git diff --name-only "$BEFORE..HEAD" || true)
+          fi
+
+          if [ -z "$FILES" ]; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            echo "js=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          RUST=false
+          JS=false
+          while IFS= read -r f; do
+            case "$f" in
+              crates/*|app/src-tauri/*|Cargo.toml|Cargo.lock|.github/workflows/ci.yml)
+                RUST=true
+                ;;
+            esac
+            case "$f" in
+              app/src-tauri/*)
+                ;;
+              app/*|extension/*|scripts/*|.github/workflows/ci.yml)
+                JS=true
+                ;;
+            esac
+          done <<< "$FILES"
+
+          echo "rust=$RUST" >> "$GITHUB_OUTPUT"
+          echo "js=$JS" >> "$GITHUB_OUTPUT"
+
+  rust-linux:
+    name: Rust (Linux)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -18,14 +108,14 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
-  rust-linux:
-    runs-on: ubuntu-22.04
+  # Windows runners consume 2x minutes; run on main pushes and manual dispatches rather than every PR commit.
+  rust-windows:
+    name: Rust (Windows)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install system libraries
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -33,34 +123,35 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
-  extension:
+  js-checks:
+    name: UI & Extension
+    needs: changes
+    if: needs.changes.outputs.js == 'true'
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: extension
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
-      - run: npm run package
-      - run: node --test ../scripts/generate-updater-manifest.test.mjs
+          cache: npm
+          cache-dependency-path: |
+            app/package-lock.json
+            extension/package-lock.json
 
-  app-ui:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
+      - name: Extension typecheck, test, build & package
+        working-directory: extension
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
+          npm run package
+          node --test ../scripts/generate-updater-manifest.test.mjs
+
+      - name: App UI check, test & build
         working-directory: app
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm ci
-      - run: npm run check
-      - run: npm test
-      - run: npm run build
+        run: |
+          npm ci
+          npm run check
+          npm test
+          npm run build
