@@ -533,13 +533,13 @@
   const GUIDE_STEPS = {
     chromium: {
       en: [
-        "Download and run Oxyd_*_x64-setup.exe (Windows) or install the .deb/.rpm package on Linux.",
+        "Download and run Oxyd-Setup-*.exe (Windows) or install the .deb/.rpm package on Linux.",
         "Open Oxyd once — it automatically registers the Chromium native messaging host for Chrome and Edge.",
         "Download oxyd-extension-store.zip from GitHub Releases, unzip it, open chrome://extensions (or edge://extensions), enable Developer mode, and click Load unpacked.",
         "Copy the Extension ID into Oxyd → Settings → Browser Extension and click Save. The extension popup will turn green (Connected)."
       ],
       id: [
-        "Unduh dan jalankan Oxyd_*_x64-setup.exe (Windows) atau pasang paket .deb/.rpm di Linux.",
+        "Unduh dan jalankan Oxyd-Setup-*.exe (Windows) atau pasang paket .deb/.rpm di Linux.",
         "Buka Oxyd sekali — aplikasi otomatis mendaftarkan native messaging host untuk Chrome dan Edge.",
         "Unduh oxyd-extension-store.zip dari GitHub Releases, ekstrak, buka chrome://extensions (atau edge://extensions), aktifkan Developer mode, lalu klik Load unpacked.",
         "Salin Extension ID ke Oxyd → Pengaturan → Ekstensi Browser lalu simpan. Popup ekstensi akan berubah hijau (Terhubung)."
@@ -722,7 +722,7 @@ oxyd-cli download https://example.com/archive.tar.zst \\
       if (winBadge) winBadge.textContent = t("dl.yourSys");
       if (shaCode) {
         shaCode.textContent =
-          "Get-FileHash .\\Oxyd_*_x64-setup.exe -Algorithm SHA256\n# Compare with SHA256SUMS.txt on GitHub Releases";
+          "Get-FileHash .\\Oxyd-Setup-*.exe -Algorithm SHA256\n# Compare with SHA256SUMS.txt on GitHub Releases";
       }
     } else if (state.os === "linux") {
       if (label) label.textContent = t("hero.ctaLinux");
@@ -746,57 +746,92 @@ oxyd-cli download https://example.com/archive.tar.zst \\
     }
   }
 
-  // Hydrate GitHub Stars + Latest Release direct assets
+  // Hydrate GitHub Stars + Latest Release direct assets (cached 5 min in sessionStorage to respect rate limits)
   async function hydrateGitHub() {
+    const CACHE_KEY = "oxyd.site.ghCache.v1";
+    const applyGhData = (starsCount, tagName, assets) => {
+      if (typeof starsCount === "number") {
+        const stars = starsCount >= 1000 ? `${(starsCount / 1000).toFixed(1)}k` : String(starsCount);
+        const navS = document.getElementById("nav-stars");
+        const heroS = document.getElementById("hero-stars");
+        if (navS) navS.textContent = stars;
+        if (heroS) heroS.textContent = stars;
+      }
+      if (tagName) {
+        const verEl = document.getElementById("latest-ver");
+        if (verEl) verEl.textContent = tagName;
+      }
+      if (assets && typeof assets === "object") {
+        state.releaseAssets = assets;
+        [
+          ["dl-win-exe", assets.winExe],
+          ["dl-win-msi", assets.winMsi],
+          ["dl-lin-deb", assets.linDeb],
+          ["dl-lin-rpm", assets.linRpm],
+          ["dl-lin-appimage", assets.linAppImage]
+        ].forEach(([id, url]) => {
+          const a = document.getElementById(id);
+          if (a && url) a.href = url;
+        });
+        updatePrimaryCta();
+      }
+    };
+
+    try {
+      const raw = sessionStorage.getItem(CACHE_KEY);
+      if (raw) {
+        const cached = JSON.parse(raw);
+        if (cached && Date.now() - cached.ts < 5 * 60 * 1000) {
+          applyGhData(cached.stars, cached.tag, cached.assets);
+          return;
+        }
+      }
+    } catch (_) {}
+
     try {
       const [repoRes, relRes] = await Promise.all([
         fetch(`https://api.github.com/repos/${REPO}`, { headers: { Accept: "application/vnd.github+json" } }),
         fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: "application/vnd.github+json" } })
       ]);
 
+      let starsCount = null;
+      let tagName = null;
+      let releaseAssets = null;
+
       if (repoRes.ok) {
         const repoData = await repoRes.json();
         if (repoData && typeof repoData.stargazers_count === "number") {
-          const stars =
-            repoData.stargazers_count >= 1000
-              ? `${(repoData.stargazers_count / 1000).toFixed(1)}k`
-              : String(repoData.stargazers_count);
-          const navS = document.getElementById("nav-stars");
-          const heroS = document.getElementById("hero-stars");
-          if (navS) navS.textContent = stars;
-          if (heroS) heroS.textContent = stars;
+          starsCount = repoData.stargazers_count;
         }
       }
 
       if (relRes.ok) {
         const data = await relRes.json();
         if (data && data.tag_name) {
-          const verEl = document.getElementById("latest-ver");
-          if (verEl) verEl.textContent = data.tag_name;
+          tagName = data.tag_name;
           const assets = Array.isArray(data.assets) ? data.assets : [];
           const findUrl = (re) => {
             const hit = assets.find((a) => re.test(a.name || ""));
             return hit ? hit.browser_download_url : null;
           };
-          state.releaseAssets = {
+          releaseAssets = {
             winExe: findUrl(/setup\.exe$/i) || findUrl(/\.exe$/i),
             winMsi: findUrl(/\.msi$/i),
             linDeb: findUrl(/\.deb$/i),
             linRpm: findUrl(/\.rpm$/i),
             linAppImage: findUrl(/\.AppImage$/i)
           };
-          [
-            ["dl-win-exe", state.releaseAssets.winExe],
-            ["dl-win-msi", state.releaseAssets.winMsi],
-            ["dl-lin-deb", state.releaseAssets.linDeb],
-            ["dl-lin-rpm", state.releaseAssets.linRpm],
-            ["dl-lin-appimage", state.releaseAssets.linAppImage]
-          ].forEach(([id, url]) => {
-            const a = document.getElementById(id);
-            if (a && url) a.href = url;
-          });
-          updatePrimaryCta();
         }
+      }
+
+      applyGhData(starsCount, tagName, releaseAssets);
+      if (tagName || starsCount !== null) {
+        try {
+          sessionStorage.setItem(
+            CACHE_KEY,
+            JSON.stringify({ ts: Date.now(), stars: starsCount, tag: tagName, assets: releaseAssets })
+          );
+        } catch (_) {}
       }
     } catch (_) {
       const verEl = document.getElementById("latest-ver");
