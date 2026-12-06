@@ -1,7 +1,7 @@
 import { api, firefox } from "./browser-api.ts";
 // Service worker side of the video button: asks Oxyd (yt-dlp) for a page's qualities, falls
 // back to the streams the tab loaded, and sends the chosen one to Oxyd.
-import { isVideoSite, streamLabel, type SniffedStream } from "./media.ts";
+import { isVideoSite, shouldOmitProbeCookies, streamLabel, type SniffedStream } from "./media.ts";
 import type { DownloadResult, MenuEntry, VideoOptions } from "./messages.ts";
 import { VIDEO_TIMEOUT_MS, browserName, cookieHeader, sendNative, type Reply } from "./native.ts";
 import { tabStreams } from "./sniffer.ts";
@@ -76,7 +76,9 @@ export async function videoOptions(
           type: "probe_video",
           id: crypto.randomUUID(),
           pageUrl: req.pageUrl,
-          cookies: await cookieHeader(req.pageUrl, await storeIdFor(!!tab?.incognito, tab)),
+          cookies: shouldOmitProbeCookies(req.pageUrl)
+            ? undefined
+            : await cookieHeader(req.pageUrl, await storeIdFor(!!tab?.incognito, tab)),
           userAgent: navigator.userAgent,
           referrer: tab?.url,
           launch: req.launch,

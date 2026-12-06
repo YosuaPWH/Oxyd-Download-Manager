@@ -76,14 +76,45 @@ pub async fn import_settings(app: AppHandle, state: State<'_, AppState>) -> Res<
     .await
     .map_err(backup_error)??;
 
-    let Some(settings) = settings else {
+    let Some(mut settings) = settings else {
         return Ok(None);
     };
     let _guard = SETTINGS_WRITES.lock().await;
     let old = state.mgr.settings();
+    sanitize_imported_settings(&mut settings, &old);
     apply_settings(&app, &state.mgr, &old, settings).map(Some)
+}
+
+/// Never let an imported settings file redirect Oxyd to arbitrary executables.
+fn sanitize_imported_settings(imported: &mut Settings, current: &Settings) {
+    imported.video.ytdlp_path = current.video.ytdlp_path.clone();
+    imported.video.ffmpeg_path = current.video.ffmpeg_path.clone();
 }
 
 fn backup_error(error: impl ToString) -> CmdError {
     CmdError::other("settings_backup", error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn imported_settings_cannot_override_tool_executables() {
+        let mut current = Settings::default();
+        current.video.ytdlp_path = "/usr/bin/yt-dlp".into();
+        current.video.ffmpeg_path = String::new();
+
+        let mut imported = Settings {
+            connections: 16,
+            ..Default::default()
+        };
+        imported.video.ytdlp_path = r"C:\Temp\evil.exe".into();
+        imported.video.ffmpeg_path = r"C:\Temp\evil-ffmpeg.exe".into();
+
+        sanitize_imported_settings(&mut imported, &current);
+        assert_eq!(imported.connections, 16);
+        assert_eq!(imported.video.ytdlp_path, "/usr/bin/yt-dlp");
+        assert_eq!(imported.video.ffmpeg_path, "");
+    }
 }

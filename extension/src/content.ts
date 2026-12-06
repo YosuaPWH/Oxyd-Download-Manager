@@ -4,6 +4,7 @@ import { api } from "./browser-api.ts";
 // clicking lists the qualities Oxyd found (through yt-dlp) or the streams the page loaded.
 // Everything lives in a closed shadow root so the page's styles and scripts cannot touch it.
 import { Dismissals, dismissalKey } from "./dismiss.ts";
+import { hostMatches } from "./filters.ts";
 import type { ContentMessage, DownloadResult, MenuEntry, VideoOptions } from "./messages.ts";
 import { isVideoSite, postUrl } from "./media.ts";
 import { DEFAULT_LAYOUT, OVERLAY_KEY, effectiveLayout, overlaySettings, placeOverlay, siteHost, type Layout } from "./overlay.ts";
@@ -11,8 +12,8 @@ import { DEFAULT_LAYOUT, OVERLAY_KEY, effectiveLayout, overlaySettings, placeOve
 const MIN_W = 200;
 const MIN_H = 120;
 const HIDE_AFTER = 800;
-const PREFETCH_AFTER = 500;
 const CACHE_MS = 10 * 60_000;
+const MAX_CACHE = 12;
 const IS_YOUTUBE = /(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname);
 
 const indonesian = api.i18n.getUILanguage().startsWith("id");
@@ -230,7 +231,6 @@ class VideoButton {
   private menuOpen = false;
   private overUi = false;
   private hideTimer: number | undefined;
-  private prefetchTimer: number | undefined;
   private frame = 0;
   private x = -1;
   private y = -1;
@@ -472,11 +472,6 @@ class VideoButton {
     this.reset();
     this.wrap.classList.add("show");
     this.place();
-    // Read the qualities while the pointer rests on the video, so the menu opens ready.
-    clearTimeout(this.prefetchTimer);
-    this.prefetchTimer = window.setTimeout(() => {
-      if (this.current === v) void this.options(false);
-    }, PREFETCH_AFTER);
   }
 
   private scheduleHide() {
@@ -489,7 +484,6 @@ class VideoButton {
 
   private hide(force = false) {
     if (!this.host || (!force && (this.menuOpen || this.overUi))) return;
-    clearTimeout(this.prefetchTimer);
     this.closeMenu();
     this.wrap.classList.remove("show");
     this.current = null;
@@ -590,7 +584,13 @@ class VideoButton {
 
   private fetch(c: ReturnType<VideoButton["context"]>, launch: boolean) {
     const res = send<VideoOptions>({ type: "video-options", pageUrl: c.pageUrl, title: c.title, src: c.src, launch });
+    this.cache.delete(c.key);
     this.cache.set(c.key, { at: Date.now(), res });
+    while (this.cache.size > MAX_CACHE) {
+      const oldest = this.cache.keys().next().value;
+      if (oldest === undefined) break;
+      this.cache.delete(oldest);
+    }
     // Failures and empty lists are asked again next time.
     void res.then((r) => {
       if (!r || !r.entries.length || r.offline) this.cache.delete(c.key);
@@ -704,9 +704,12 @@ if (!window.__oxydVideoButton) {
   window.__oxydVideoButton = button;
   let desktop: ExtSettings | null = null;
   let localVideoButton = true;
+  let localExcluded: string[] = [];
   const apply = () => {
+    const excluded = desktop?.excludedDomains ?? localExcluded;
+    const blocked = hostMatches(location.href, excluded) || (host ? hostMatches(`https://${host}/`, excluded) : false);
     button.setMinDuration(desktop?.minVideoDuration ?? 0);
-    button.setEnabled(desktop?.videoButton ?? localVideoButton);
+    button.setEnabled(!blocked && (desktop?.videoButton ?? localVideoButton));
   };
   let host = siteHost(location.href);
   let preferences = overlaySettings(undefined);
@@ -725,8 +728,9 @@ if (!window.__oxydVideoButton) {
     preferences = overlaySettings(stored[OVERLAY_KEY]);
     applyLayout();
   }).catch(() => {});
-  void api.storage.sync.get({ videoButton: true }).then((s) => {
+  void api.storage.sync.get({ videoButton: true, excludedDomains: [] }).then((s) => {
     localVideoButton = s.videoButton !== false;
+    localExcluded = Array.isArray(s.excludedDomains) ? s.excludedDomains : [];
     apply();
   }).catch(apply);
   void send<EffectiveSettings>({ type: "capture-settings" }).then((profile) => {
@@ -734,8 +738,11 @@ if (!window.__oxydVideoButton) {
     apply();
   });
   api.storage.onChanged.addListener((changes, area) => {
-    if (area === "sync" && changes.videoButton) {
-      localVideoButton = changes.videoButton.newValue !== false;
+    if (area === "sync" && (changes.videoButton || changes.excludedDomains)) {
+      if (changes.videoButton) localVideoButton = changes.videoButton.newValue !== false;
+      if (changes.excludedDomains) {
+        localExcluded = Array.isArray(changes.excludedDomains.newValue) ? changes.excludedDomains.newValue : [];
+      }
       apply();
     }
     if (area === "local" && changes[DESKTOP_CAPTURE_KEY]) {

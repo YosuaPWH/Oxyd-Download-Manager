@@ -29,11 +29,16 @@ const BROWSER_DIRS: &[&str] = &[
     "google-chrome",
     "google-chrome-beta",
     "google-chrome-unstable",
+    "google-chrome-canary",
     "chromium",
+    "thorium",
     "microsoft-edge",
     "microsoft-edge-beta",
     "microsoft-edge-dev",
     "BraveSoftware/Brave-Browser",
+    "BraveSoftware/Brave-Browser-Beta",
+    "BraveSoftware/Brave-Browser-Dev",
+    "BraveSoftware/Brave-Browser-Nightly",
     "vivaldi",
 ];
 
