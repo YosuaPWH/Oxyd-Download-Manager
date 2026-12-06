@@ -34,7 +34,10 @@ pub use manager::Manager;
 pub use probe::ProbeInfo;
 pub use queue::{Queue, MAIN_QUEUE};
 pub use segment::Segment;
-pub use settings::{AfterQueue, DuplicatePolicy, Schedule, Settings, VideoSettings};
+pub use settings::{
+    AfterQueue, DuplicatePolicy, PreferredCodec, Schedule, Settings, SubtitleFormat, VideoSettings,
+};
 pub use types::{
-    DownloadInfo, DownloadRecord, Kind, MediaSpec, NewDownload, RequestHeaders, Status,
+    CategoryStat, DayStat, DownloadInfo, DownloadRecord, DownloadStats, HostStat, Kind, MediaSpec,
+    NewDownload, RequestHeaders, Status,
 };

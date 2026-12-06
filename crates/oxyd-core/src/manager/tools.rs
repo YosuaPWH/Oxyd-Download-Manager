@@ -155,6 +155,27 @@ impl Manager {
             status.done = u32::from(status.output.is_some());
             return Ok(status.output.is_some());
         }
+        if matches!(job, ToolJob::Extract) {
+            for file in files {
+                status.name = file
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                status.progress = 0.0;
+                self.emit(Event::Tool {
+                    job: status.clone(),
+                });
+                let progress = reporter(self.clone(), status.clone());
+                let Some(out) =
+                    convert::extract_zip(file.clone(), progress, cancel.clone()).await?
+                else {
+                    return Ok(false);
+                };
+                status.output = Some(out);
+                status.done += 1;
+            }
+            return Ok(true);
+        }
         let s = self.settings();
         let client = self.client();
         let ffmpeg = tokio::select! {
@@ -178,7 +199,7 @@ impl Manager {
                 ToolJob::Shrink { megabytes } => {
                     convert::shrink(&ffmpeg, file, *megabytes, &progress, cancel).await?
                 }
-                ToolJob::Zip { .. } => unreachable!("handled above"),
+                ToolJob::Zip { .. } | ToolJob::Extract => unreachable!("handled above"),
             };
             let Some(out) = out else {
                 return Ok(false);

@@ -41,10 +41,15 @@ pub fn forward_events(app: &AppHandle) {
             match &ev {
                 // A download that starts right away gets its progress window.
                 Event::Added { download }
-                    if download.record.status == oxyd_core::Status::Queued
-                        && app.state::<AppState>().mgr.settings().progress_window =>
+                    if download.record.status == oxyd_core::Status::Queued =>
                 {
-                    crate::want_progress(&app, &download.record.id);
+                    let s = app.state::<AppState>().mgr.settings();
+                    if s.progress_window
+                        && (!s.progress_window_background_only
+                            || app.get_webview_window("main").is_none())
+                    {
+                        crate::want_progress(&app, &download.record.id);
+                    }
                 }
                 Event::Completed { download } => {
                     let settings = app.state::<AppState>().mgr.settings();
@@ -266,6 +271,26 @@ pub fn clipboard_monitor(app: &AppHandle) {
             if !first && looks_like_file_url(&text) {
                 let _ = app.emit("oxyd://clipboard", text);
             }
+        }
+    });
+}
+
+/// Periodically remove old non-pinned completed rows when `auto_cleanup_days > 0`.
+/// First run waits a minute after startup, then once a day (0% CPU while idle).
+pub fn auto_cleanup(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        loop {
+            if let Ok(removed) = app.state::<AppState>().mgr.cleanup_old_completed() {
+                if removed > 0 {
+                    tracing::info!(
+                        removed,
+                        "automatic history cleanup removed old completed rows"
+                    );
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(24 * 60 * 60)).await;
         }
     });
 }

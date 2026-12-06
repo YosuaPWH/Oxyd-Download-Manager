@@ -26,28 +26,50 @@ pub fn ipv6_available() -> bool {
     std::net::UdpSocket::bind((std::net::Ipv6Addr::UNSPECIFIED, 0)).is_ok()
 }
 
+/// One file inside a torrent.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TorrentFile {
+    pub index: usize,
+    pub name: String,
+    pub size: u64,
+}
+
 /// What a torrent holds, known once its metadata arrived.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Meta {
     pub info_hash: String,
     /// Name of the single file, or of the folder holding several.
     pub name: String,
     pub total_size: u64,
     pub files: usize,
+    pub file_list: Vec<TorrentFile>,
 }
 
 impl Meta {
     fn of(hash: Id20, info: &ValidatedTorrentMetaV1Info<ByteBufOwned>) -> Self {
-        let sizes: Vec<u64> = info.iter_file_details().map(|f| f.len).collect();
+        let file_list: Vec<TorrentFile> = info
+            .iter_file_details()
+            .enumerate()
+            .map(|(index, f)| TorrentFile {
+                index,
+                name: f.filename.to_string(),
+                size: f.len,
+            })
+            .collect();
         let name = info
             .name()
             .map(|n| n.to_string())
             .unwrap_or_else(|| "torrent".into());
+        let total_size = file_list.iter().map(|f| f.size).sum();
+        let files = file_list.len();
         Meta {
             info_hash: hash.as_string(),
             name: filename::sanitize(&name),
-            total_size: sizes.iter().sum(),
-            files: sizes.len(),
+            total_size,
+            files,
+            file_list,
         }
     }
 
@@ -230,6 +252,8 @@ impl Engine {
         meta: &Meta,
         dir: &Path,
         peers: Option<Vec<std::net::SocketAddr>>,
+        only_files: Option<Vec<usize>>,
+        extra_trackers: Vec<String>,
     ) -> Result<Torrent> {
         // One file goes straight into `dir`; several get the torrent's folder.
         let folder = if meta.files >= 2 {
@@ -241,6 +265,8 @@ impl Engine {
             output_folder: Some(folder.to_string_lossy().into_owned()),
             overwrite: true,
             initial_peers: peers,
+            only_files,
+            trackers: (!extra_trackers.is_empty()).then_some(extra_trackers),
             ..Default::default()
         };
         let response = self

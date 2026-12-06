@@ -280,6 +280,7 @@ pub fn run() {
             background::scheduler(&handle);
             background::clipboard_monitor(&handle);
             background::progress_windows(&handle);
+            background::auto_cleanup(&handle);
             browser::start_pipe_server(&handle);
             native_host::register();
 
@@ -358,6 +359,14 @@ pub fn run() {
             commands::mini_open,
             commands::show_main_window,
             commands::show_progress,
+            commands::set_pinned,
+            commands::move_download_folder,
+            commands::get_stats,
+            commands::clear_stats,
+            commands::probe_playlist,
+            commands::add_playlist,
+            commands::probe_torrent,
+            commands::open_external_url,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Oxyd");

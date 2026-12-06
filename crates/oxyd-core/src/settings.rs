@@ -84,8 +84,20 @@ pub struct Settings {
     pub sound: bool,
     /// Open a small progress window for every download that starts right away.
     pub progress_window: bool,
+    /// Open progress windows only while the main window is closed in the tray.
+    pub progress_window_background_only: bool,
     /// Check GitHub releases once a day when the main window opens.
     pub check_updates: bool,
+    /// Automatically clear non-pinned completed downloads older than N days (0 = off).
+    pub auto_cleanup_days: u32,
+    /// Set a finished file's modification time from the server's `Last-Modified` header.
+    pub use_server_time: bool,
+    /// Interface scale percent (`80`..=`200`, default `100`).
+    pub ui_zoom: u32,
+    /// Extra BitTorrent tracker URLs added to public torrents.
+    pub extra_trackers: Vec<String>,
+    /// Allow local `oxyd-cli` and MCP clients to control the running desktop app.
+    pub remote_control: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,7 +174,19 @@ pub struct VideoSettings {
     pub ffmpeg_path: String,
     /// Update yt-dlp once a day: sites change and old versions stop working.
     pub auto_update: bool,
+    /// Preferred video codec when multiple codecs share the same height.
+    pub preferred_codec: PreferredCodec,
     pub postprocess: VideoPostprocess,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PreferredCodec {
+    #[default]
+    Auto,
+    H264,
+    Vp9,
+    Av1,
 }
 
 impl Default for VideoSettings {
@@ -171,15 +195,27 @@ impl Default for VideoSettings {
             ytdlp_path: String::new(),
             ffmpeg_path: String::new(),
             auto_update: true,
+            preferred_codec: PreferredCodec::Auto,
             postprocess: VideoPostprocess::default(),
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SubtitleFormat {
+    #[default]
+    Srt,
+    Original,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct VideoPostprocess {
     pub embed_subtitles: bool,
+    /// Save subtitles as separate `.srt` / `.vtt` files next to the video.
+    pub save_subtitles: bool,
+    pub subtitle_format: SubtitleFormat,
     pub subtitle_languages: String,
     pub embed_metadata: bool,
     pub embed_thumbnail: bool,
@@ -233,7 +269,13 @@ impl Default for Settings {
             glass: true,
             sound: true,
             progress_window: true,
+            progress_window_background_only: false,
             check_updates: true,
+            auto_cleanup_days: 0,
+            use_server_time: false,
+            ui_zoom: 100,
+            extra_trackers: Vec::new(),
+            remote_control: false,
         }
     }
 }
@@ -293,6 +335,18 @@ impl Settings {
         if self.density != "compact" {
             self.density = "comfortable".into();
         }
+        self.ui_zoom = self.ui_zoom.clamp(80, 200);
+        self.auto_cleanup_days = self.auto_cleanup_days.min(365);
+        self.extra_trackers.retain(|t| {
+            let trimmed = t.trim();
+            !trimmed.is_empty()
+                && trimmed.len() <= 512
+                && (trimmed.starts_with("udp://")
+                    || trimmed.starts_with("http://")
+                    || trimmed.starts_with("https://")
+                    || trimmed.starts_with("wss://"))
+        });
+        self.extra_trackers.truncate(64);
         self.schedule.days.retain(|&d| d < 7);
         self.schedule.days.sort_unstable();
         self.schedule.days.dedup();

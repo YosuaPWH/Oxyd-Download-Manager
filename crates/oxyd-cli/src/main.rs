@@ -1,5 +1,7 @@
 //! `oxyd` — command line front end used to exercise the download engine.
 
+mod remote;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -57,6 +59,39 @@ enum Cmd {
         #[arg(long)]
         delete: bool,
     },
+    /// Control the running Oxyd desktop app over its local IPC pipe (enable in Settings -> Advanced).
+    Remote {
+        #[command(subcommand)]
+        action: RemoteCmd,
+    },
+    /// Run a Model Context Protocol (MCP) stdio server for AI agents (Claude, Cursor, VS Code).
+    Mcp,
+}
+
+#[derive(Subcommand)]
+enum RemoteCmd {
+    /// List downloads in the running desktop app.
+    List,
+    /// Add a URL (HTTP, FTP, or magnet) to the running desktop app.
+    Add {
+        url: String,
+        #[arg(short, long)]
+        dir: Option<PathBuf>,
+        #[arg(long)]
+        paused: bool,
+    },
+    /// Pause a download by ID.
+    Pause { id: String },
+    /// Resume a download by ID.
+    Resume { id: String },
+    /// Pause every active download.
+    PauseAll,
+    /// Resume every paused download.
+    ResumeAll,
+    /// Set global speed limit in KiB/s (0 lifts the limit).
+    Limit { kib_per_sec: u64 },
+    /// Show download statistics as JSON.
+    Stats,
 }
 
 #[tokio::main]
@@ -69,6 +104,39 @@ async fn main() -> Result<()> {
         .with_writer(std::io::stderr)
         .init();
     let cli = Cli::parse();
+    match cli.cmd {
+        Cmd::Mcp => return remote::run_mcp_stdio(),
+        Cmd::Remote { action } => {
+            let data = match action {
+                RemoteCmd::List => remote::call_app("list", serde_json::json!({}))?,
+                RemoteCmd::Add { url, dir, paused } => remote::call_app(
+                    "add",
+                    serde_json::json!({
+                        "url": url,
+                        "dir": dir.map(|d| d.to_string_lossy().into_owned()),
+                        "start": !paused,
+                    }),
+                )?,
+                RemoteCmd::Pause { id } => {
+                    remote::call_app("pause", serde_json::json!({ "id": id }))?
+                }
+                RemoteCmd::Resume { id } => {
+                    remote::call_app("resume", serde_json::json!({ "id": id }))?
+                }
+                RemoteCmd::PauseAll => remote::call_app("pause_all", serde_json::json!({}))?,
+                RemoteCmd::ResumeAll => remote::call_app("resume_all", serde_json::json!({}))?,
+                RemoteCmd::Limit { kib_per_sec } => remote::call_app(
+                    "set_limit",
+                    serde_json::json!({ "bytesPerSec": kib_per_sec * 1024 }),
+                )?,
+                RemoteCmd::Stats => remote::call_app("stats", serde_json::json!({}))?,
+            };
+            println!("{}", serde_json::to_string_pretty(&data)?);
+            return Ok(());
+        }
+        _ => {}
+    }
+
     let db = cli
         .db
         .unwrap_or_else(|| oxyd_core::paths::data_dir().join("cli.db"));
@@ -76,6 +144,7 @@ async fn main() -> Result<()> {
     let mgr = Manager::open_idle(&db).await?;
 
     match cli.cmd {
+        Cmd::Mcp | Cmd::Remote { .. } => unreachable!(),
         Cmd::Download {
             url,
             output,

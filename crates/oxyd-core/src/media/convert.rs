@@ -28,6 +28,8 @@ pub enum ToolJob {
     Shrink { megabytes: u64 },
     /// Pack all files into one archive named `name`.
     Zip { name: String },
+    /// Extract a ZIP archive into a new sibling folder.
+    Extract,
 }
 
 impl ToolJob {
@@ -36,6 +38,7 @@ impl ToolJob {
             ToolJob::Convert { .. } => "convert",
             ToolJob::Shrink { .. } => "shrink",
             ToolJob::Zip { .. } => "zip",
+            ToolJob::Extract => "extract",
         }
     }
 }
@@ -56,6 +59,8 @@ fn convert_args(format: &str) -> Result<&'static [&'static str]> {
             "aac",
             "-b:a",
             "160k",
+            "-movie_timescale",
+            "1000",
             "-movflags",
             "+faststart",
         ],
@@ -75,7 +80,17 @@ fn convert_args(format: &str) -> Result<&'static [&'static str]> {
             "128k",
         ],
         "mp3" => &["-vn", "-c:a", "libmp3lame", "-b:a", "192k"],
-        "m4a" => &["-vn", "-c:a", "aac", "-b:a", "192k"],
+        "m4a" => &[
+            "-vn",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-movie_timescale",
+            "1000",
+            "-movflags",
+            "+faststart",
+        ],
         other => return Err(Error::InvalidState(format!("unknown format {other}"))),
     })
 }
@@ -264,6 +279,8 @@ pub async fn shrink(
         "aac",
         "-b:a",
         &format!("{SHRINK_AUDIO_KBPS}k"),
+        "-movie_timescale",
+        "1000",
         "-movflags",
         "+faststart",
     ]
@@ -311,6 +328,87 @@ pub async fn zip(
             Err(e)
         }
     }
+}
+
+/// Extract a ZIP archive into a new folder next to `archive`. Returns the created folder,
+/// or `None` when cancelled. Rejects zip-slip entries outside the target folder.
+pub async fn extract_zip(
+    archive: PathBuf,
+    progress: impl Fn(f32) + Send + Sync + 'static,
+    cancel: CancellationToken,
+) -> Result<Option<PathBuf>> {
+    let dir = archive
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .to_path_buf();
+    let folder = filename::unique_path(&dir, &filename::sanitize(&stem(&archive)), &|_| false);
+    let target = folder.clone();
+    let done = tokio::task::spawn_blocking(move || {
+        extract_blocking(&archive, &target, &progress, &cancel)
+    })
+    .await
+    .map_err(|e| Error::InvalidState(e.to_string()))?;
+    match done {
+        Ok(true) => Ok(Some(folder)),
+        Ok(false) => {
+            let _ = std::fs::remove_dir_all(&folder);
+            Ok(None)
+        }
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&folder);
+            Err(e)
+        }
+    }
+}
+
+fn extract_blocking(
+    archive: &Path,
+    target: &Path,
+    progress: &(dyn Fn(f32) + Send + Sync),
+    cancel: &CancellationToken,
+) -> Result<bool> {
+    let file = std::fs::File::open(archive)?;
+    let mut zip =
+        zip::ZipArchive::new(file).map_err(|e| Error::Tool(format!("invalid ZIP: {e}")))?;
+    let total = zip.len().max(1);
+    std::fs::create_dir_all(target)?;
+    for i in 0..zip.len() {
+        if cancel.is_cancelled() {
+            return Ok(false);
+        }
+        let mut entry = zip
+            .by_index(i)
+            .map_err(|e| Error::Tool(format!("cannot read ZIP entry: {e}")))?;
+        // `enclosed_name()` rejects absolute paths and `..` traversal components.
+        let Some(rel) = entry.enclosed_name() else {
+            return Err(Error::Tool(
+                "archive contains an unsafe path outside its folder".into(),
+            ));
+        };
+        let dest = target.join(rel);
+        if entry.is_dir() {
+            std::fs::create_dir_all(&dest)?;
+        } else {
+            if let Some(parent) = dest.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            let mut out = std::fs::File::create(&dest)?;
+            let mut buf = [0u8; 64 * 1024];
+            loop {
+                if cancel.is_cancelled() {
+                    return Ok(false);
+                }
+                let n = entry.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                out.write_all(&buf[..n])?;
+            }
+        }
+        progress((i + 1) as f32 / total as f32);
+    }
+    progress(1.0);
+    Ok(true)
 }
 
 /// Every file under `root` with its name inside the archive.
@@ -463,5 +561,29 @@ mod tests {
         .unwrap();
         assert!(none.is_none());
         assert!(!dir.path().join("x.zip").exists());
+
+        // Extract the archive we just created into a sibling folder.
+        let extracted = extract_zip(out.clone(), |_| {}, CancellationToken::new())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(extracted.join("album/cd1/b.txt")).unwrap(),
+            "beta"
+        );
+
+        // Reject zip-slip traversal entries.
+        let bad_zip = dir.path().join("evil.zip");
+        {
+            let f = std::fs::File::create(&bad_zip).unwrap();
+            let mut w = zip::ZipWriter::new(f);
+            w.start_file("../escape.txt", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            w.write_all(b"nope").unwrap();
+            w.finish().unwrap();
+        }
+        assert!(extract_zip(bad_zip, |_| {}, CancellationToken::new())
+            .await
+            .is_err());
     }
 }

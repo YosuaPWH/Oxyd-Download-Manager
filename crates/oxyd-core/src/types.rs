@@ -206,6 +206,15 @@ pub struct DownloadRecord {
     /// Queue the download waits in (see [`crate::queue`]).
     pub queue: String,
     pub kind: Kind,
+    /// Keep in list: skipped by "Clear finished" and automatic cleanup.
+    #[serde(default)]
+    pub pinned: bool,
+    /// Page URL the download originated from (e.g. browser referrer or video page).
+    #[serde(default)]
+    pub source_page: Option<String>,
+    /// Selected file indices for a torrent download; `None` downloads every file.
+    #[serde(default)]
+    pub torrent_files: Option<Vec<usize>>,
 }
 
 /// A video or its audio fetched from a web page.
@@ -245,6 +254,9 @@ pub struct DownloadInfo {
     pub retry_at: Option<i64>,
     /// What a running download does besides downloading ("Merging with ffmpeg").
     pub detail: Option<String>,
+    /// True when a completed download's file was moved or deleted while its parent folder exists.
+    #[serde(default)]
+    pub file_missing: bool,
 }
 
 /// Request to add a new download.
@@ -270,6 +282,53 @@ pub struct NewDownload {
     pub queue: Option<String>,
     /// `url` is a `.torrent` file (a path or an http link) whose content is wanted.
     pub torrent: bool,
+    /// Page URL the download originated from.
+    pub source_page: Option<String>,
+    /// Selected file indices for a torrent download; `None` downloads every file.
+    pub torrent_files: Option<Vec<usize>>,
+    /// Save the file inside a subfolder named after its stem (`dir/Name/Name.ext`).
+    pub own_folder: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DayStat {
+    /// UTC date string `YYYY-MM-DD`.
+    pub day: String,
+    pub bytes: u64,
+    pub count: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostStat {
+    pub host: String,
+    pub bytes: u64,
+    pub count: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryStat {
+    pub category: Category,
+    pub bytes: u64,
+    pub count: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadStats {
+    pub today_bytes: u64,
+    pub today_count: u64,
+    pub week_bytes: u64,
+    pub week_count: u64,
+    pub month_bytes: u64,
+    pub month_count: u64,
+    pub total_bytes: u64,
+    pub total_count: u64,
+    pub daily: Vec<DayStat>,
+    pub top_hosts: Vec<HostStat>,
+    pub categories: Vec<CategoryStat>,
 }
 
 pub(crate) fn now() -> i64 {

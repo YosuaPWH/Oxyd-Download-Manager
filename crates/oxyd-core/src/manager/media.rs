@@ -16,7 +16,7 @@ use crate::media::ffmpeg::{self, temp_path};
 use crate::media::info::{self, Choice, Format, Info};
 use crate::media::tools::{Progress, Tool, ToolStatus};
 use crate::media::ytdlp::{self, YtDlp};
-use crate::media::VideoProbe;
+use crate::media::{PlaylistProbe, VideoProbe};
 use crate::probe;
 use crate::segment::{self, Segment, UNKNOWN_END};
 use crate::settings::DuplicatePolicy;
@@ -176,7 +176,28 @@ impl Manager {
             .read_page(page_url, headers, &yt, &CancellationToken::new(), false)
             .await?;
         self.update_later();
-        Ok(VideoProbe::new(page_url, &info))
+        let preferred = self.settings().video.preferred_codec;
+        Ok(VideoProbe::new_with_codec(page_url, &info, preferred))
+    }
+
+    /// List every video inside a playlist URL quickly using `yt-dlp --flat-playlist`.
+    pub async fn probe_playlist(
+        &self,
+        page_url: &str,
+        headers: &RequestHeaders,
+    ) -> Result<PlaylistProbe> {
+        probe::check_url(page_url)?;
+        let yt = self.ytdlp(page_url, &|_, _| {}).await?;
+        let info = yt
+            .probe_playlist(page_url, headers, &CancellationToken::new())
+            .await?;
+        self.update_later();
+        Ok(PlaylistProbe {
+            page_url: page_url.to_string(),
+            title: info.title,
+            uploader: info.uploader,
+            entries: info.entries,
+        })
     }
 
     fn set_detail(&self, rec: &DownloadRecord, ctx: &TaskCtx, detail: Option<String>) {
@@ -223,9 +244,11 @@ impl Manager {
         }
 
         for attempt in 0..2 {
-            let choice = info::find_choice(&info, &spec.format, spec.height).ok_or_else(|| {
-                Error::Video("this quality is no longer offered; add the video again".into())
-            })?;
+            let preferred = self.settings().video.preferred_codec;
+            let choice = info::find_choice_with_codec(&info, &spec.format, spec.height, preferred)
+                .ok_or_else(|| {
+                    Error::Video("this quality is no longer offered; add the video again".into())
+                })?;
             if choice.id != spec.format {
                 // Other formats than the ones on disk: start over.
                 if !spec.streams.is_empty() || rec.downloaded > 0 {

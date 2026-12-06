@@ -3,7 +3,8 @@
 use oxyd_core::media::{ChoiceKind, VideoProbe};
 use oxyd_core::{NewDownload, RequestHeaders};
 use oxyd_protocol::{
-    AckStatus, AddDownload, AddVideo, Message, ProbeVideo, VideoChoice, VideoInfo,
+    AckStatus, AddDownload, AddVideo, ControlReply, ControlRequest, Message, ProbeVideo,
+    VideoChoice, VideoInfo,
 };
 use tauri::{AppHandle, Emitter, Manager as _};
 
@@ -78,6 +79,7 @@ async fn handle(app: &AppHandle, msg: Message) -> Message {
                 Err(e) => Message::error(id, e.code(), e.to_string()),
             }
         }
+        Message::Control(req) => handle_control(app, req),
         _ => Message::ack("", AckStatus::Rejected, Some("unexpected message".into())),
     }
 }
@@ -313,7 +315,10 @@ pub fn queue_pending(app: &AppHandle, p: PendingAdd) {
 pub fn handle_args(app: &AppHandle, args: &[String]) {
     for url in args.iter().skip(1).filter(|a| {
         let l = a.to_ascii_lowercase();
-        l.starts_with("http://") || l.starts_with("https://")
+        l.starts_with("http://")
+            || l.starts_with("https://")
+            || l.starts_with("ftp://")
+            || l.starts_with("magnet:?")
     }) {
         queue_pending(
             app,
@@ -330,5 +335,119 @@ pub fn handle_args(app: &AppHandle, args: &[String]) {
                 headers: RequestHeaders::default(),
             },
         );
+    }
+}
+
+/// Handle local CLI / MCP control messages when opt-in `remote_control` is enabled.
+/// Remote clients can never delete files on disk.
+fn handle_control(app: &AppHandle, req: ControlRequest) -> Message {
+    let id = req.id;
+    let state = app.state::<AppState>();
+    if !state.mgr.settings().remote_control {
+        return Message::ControlReply(ControlReply {
+            id,
+            ok: false,
+            data: None,
+            error: Some(
+                "Remote CLI & MCP control is disabled. Enable it in Settings -> Advanced.".into(),
+            ),
+        });
+    }
+    let res: Result<serde_json::Value, String> = (|| {
+        match req.action.as_str() {
+            "list" => {
+                let list = state.mgr.list().map_err(|e| e.to_string())?;
+                serde_json::to_value(list).map_err(|e| e.to_string())
+            }
+            "get" => {
+                let target = req.params["id"]
+                    .as_str()
+                    .ok_or_else(|| "missing id".to_string())?;
+                let info = state.mgr.get(target).map_err(|e| e.to_string())?;
+                serde_json::to_value(info).map_err(|e| e.to_string())
+            }
+            "add" => {
+                let url = req.params["url"]
+                    .as_str()
+                    .ok_or_else(|| "missing url".to_string())?
+                    .to_string();
+                let filename = req.params["filename"].as_str().map(String::from);
+                let dir = req.params["dir"].as_str().map(std::path::PathBuf::from);
+                let start = req.params["start"].as_bool().unwrap_or(true);
+                let queue = req.params["queue"].as_str().map(String::from);
+                let info = state
+                    .mgr
+                    .add(NewDownload {
+                        url,
+                        filename,
+                        dir,
+                        start,
+                        queue,
+                        ..Default::default()
+                    })
+                    .map_err(|e| e.to_string())?;
+                serde_json::to_value(info).map_err(|e| e.to_string())
+            }
+            "pause" => {
+                let target = req.params["id"]
+                    .as_str()
+                    .ok_or_else(|| "missing id".to_string())?;
+                state.mgr.pause(target).map_err(|e| e.to_string())?;
+                Ok(serde_json::json!({ "ok": true }))
+            }
+            "resume" => {
+                let target = req.params["id"]
+                    .as_str()
+                    .ok_or_else(|| "missing id".to_string())?;
+                state.mgr.start(target).map_err(|e| e.to_string())?;
+                Ok(serde_json::json!({ "ok": true }))
+            }
+            "pause_all" => {
+                state.mgr.pause_all().map_err(|e| e.to_string())?;
+                Ok(serde_json::json!({ "ok": true }))
+            }
+            "resume_all" => {
+                state.mgr.resume_all().map_err(|e| e.to_string())?;
+                Ok(serde_json::json!({ "ok": true }))
+            }
+            "remove" => {
+                let target = req.params["id"]
+                    .as_str()
+                    .ok_or_else(|| "missing id".to_string())?;
+                // Agents and remote scripts never delete files on disk.
+                state.mgr.remove(target, false).map_err(|e| e.to_string())?;
+                Ok(serde_json::json!({ "ok": true }))
+            }
+            "set_limit" => {
+                let bytes_per_sec = req.params["bytesPerSec"].as_u64().filter(|&v| v > 0);
+                let mut settings = state.mgr.settings();
+                settings.speed_limit = bytes_per_sec;
+                let updated = state
+                    .mgr
+                    .set_settings(settings)
+                    .map_err(|e| e.to_string())?;
+                let _ = app.emit("oxyd://settings", &updated);
+                Ok(serde_json::json!({ "speedLimit": updated.speed_limit }))
+            }
+            "stats" => {
+                let stats = state.mgr.stats().map_err(|e| e.to_string())?;
+                serde_json::to_value(stats).map_err(|e| e.to_string())
+            }
+            other => Err(format!("unknown control action: {other}")),
+        }
+    })();
+    match res {
+        Ok(data) => Message::ControlReply(ControlReply {
+            id,
+            ok: true,
+            data: Some(data),
+            error: None,
+        }),
+        Err(error) => Message::ControlReply(ControlReply {
+            id,
+            ok: false,
+            data: None,
+            error: Some(error),
+        }),
     }
 }
