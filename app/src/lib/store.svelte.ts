@@ -10,6 +10,7 @@ import type {
   Queue,
   Settings,
   Status,
+  PlaylistProbe,
   UpdateInfo,
   UpdateProgress,
   VideoProbe,
@@ -92,6 +93,8 @@ export const app = $state({
   batch: null as string | null,
   /** Videos of a page typed in "Add URL", waiting for a quality. */
   videoPage: null as VideoProbe | null,
+  /** Playlist probed from "Add URL", waiting for item selection. */
+  playlistPage: null as PlaylistProbe | null,
   clipboardUrl: null as string | null,
   removing: null as DownloadInfo[] | null,
   error: null as string | null,
@@ -344,6 +347,8 @@ export function applyTheme(s: Settings) {
   root.dataset.accent = s.accent;
   root.dataset.density = s.density;
   root.classList.toggle("no-glass", !s.glass);
+  const zoom = Math.min(200, Math.max(80, s.uiZoom ?? 100));
+  root.style.zoom = zoom === 100 ? "" : `${zoom}%`;
   i18n.lang = s.language === "system" ? systemLanguage : s.language;
   root.lang = i18n.lang;
 }

@@ -4,7 +4,7 @@
   import * as fmt from "../lib/format";
   import { t } from "../lib/i18n.svelte";
   import { app } from "../lib/store.svelte";
-  import { MAIN_QUEUE, type DuplicatePolicy, type PendingAdd, type PendingMatch, type ProbeInfo } from "../lib/types";
+  import { MAIN_QUEUE, type DuplicatePolicy, type PendingAdd, type PendingMatch, type ProbeInfo, type TorrentMeta } from "../lib/types";
   import Icon from "./Icon.svelte";
   import Modal from "./Modal.svelte";
 
@@ -34,21 +34,83 @@
   let match = $state<PendingMatch | null>(pending?.matched ?? null);
 
   let queue = $state(app.queue ?? MAIN_QUEUE);
+  let ownFolder = $state(false);
+  let torrentMeta = $state<TorrentMeta | null>(null);
+  let torrentBusy = $state(false);
+  let torrentSelected = $state<Record<number, boolean>>({});
+  const RECENT_KEY = "oxyd.recentFolders";
+  function loadRecent(): string[] {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string").slice(0, 5) : [];
+    } catch {
+      return [];
+    }
+  }
+  let recentFolders = $state<string[]>(loadRecent());
+  function rememberFolder(folder: string) {
+    const trimmed = folder.trim();
+    if (!trimmed) return;
+    recentFolders = [trimmed, ...recentFolders.filter((f) => f !== trimmed)].slice(0, 5);
+    try {
+      localStorage.setItem(RECENT_KEY, JSON.stringify(recentFolders));
+    } catch {
+      // Ignore storage failures.
+    }
+  }
   /** A magnet link or the path of a .torrent file: nothing to probe, the content is the download. */
   const isTorrent = $derived(!pending && (/^magnet:\?/i.test(url.trim()) || /^(\/|[a-z]:\\).*\.torrent$/i.test(url.trim())));
   /** An http link to a .torrent file: offer its content instead of the small file. */
   const torrentLink = $derived(!pending && !!probe && /\.torrent(\?|$)/i.test(probe.finalUrl));
+  const alreadyInList = $derived(
+    !match && !!url.trim() && app.downloads.some((d) => d.url === url.trim()),
+  );
+  const looksLikePlaylist = $derived(
+    /[?&]list=|\/playlist\b|\/sets\/|\/album\//i.test(url.trim()),
+  );
 
   async function pickTorrent() {
     const path = await api.pickTorrent().catch(() => null);
-    if (path) url = path;
+    if (path) {
+      url = path;
+      torrentMeta = null;
+    }
+  }
+
+  async function inspectTorrent() {
+    torrentBusy = true;
+    error = null;
+    try {
+      const meta = await api.probeTorrent(url.trim());
+      torrentMeta = meta;
+      torrentSelected = Object.fromEntries(meta.fileList.map((f) => [f.index, true]));
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      torrentBusy = false;
+    }
   }
 
   async function addTorrent(start: boolean) {
     busy = true;
     error = null;
     try {
-      await api.add({ url: url.trim(), dir: dirTouched ? dir : null, start, torrent: true, queue });
+      const pickedFiles = torrentMeta
+        ? torrentMeta.fileList.filter((f) => torrentSelected[f.index]).map((f) => f.index)
+        : null;
+      const torrentFiles =
+        torrentMeta && pickedFiles && pickedFiles.length < torrentMeta.fileList.length
+          ? pickedFiles
+          : null;
+      if (dirTouched && dir) rememberFolder(dir);
+      await api.add({
+        url: url.trim(),
+        dir: dirTouched ? dir : null,
+        start,
+        torrent: true,
+        torrentFiles,
+        queue,
+      });
       onclose();
     } catch (e) {
       error = errorMessage(e);
@@ -66,6 +128,19 @@
     error = null;
     try {
       app.videoPage = await api.probeVideo(url.trim());
+      onclose();
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      reading = false;
+    }
+  }
+
+  async function openPlaylist() {
+    reading = true;
+    error = null;
+    try {
+      app.playlistPage = await api.probePlaylist(url.trim());
       onclose();
     } catch (e) {
       error = errorMessage(e);
@@ -171,6 +246,7 @@
     if (picked) {
       dir = picked;
       dirTouched = true;
+      rememberFolder(picked);
     }
   }
 
@@ -178,6 +254,7 @@
     busy = true;
     error = null;
     const onConflict: DuplicatePolicy | null = exists ? conflict : null;
+    if (dirTouched && dir) rememberFolder(dir);
     try {
       if (pending) {
         await api.confirmPending(pending.key, {
@@ -199,6 +276,7 @@
           onConflict,
           sizeHint: size,
           checksum: checksum.trim() || null,
+          ownFolder,
           queue,
         });
       }
@@ -270,7 +348,25 @@
           <strong>BitTorrent</strong>
           <span class="muted">{t("torrent.hint")}</span>
         </div>
+        <button type="button" onclick={inspectTorrent} disabled={torrentBusy}>
+          {torrentBusy ? t("loading") : t("new.inspectTorrent")}
+        </button>
       </div>
+      {#if torrentMeta}
+        <div class="tfiles">
+          <div class="tfiles-head">
+            <strong class="ellipsis">{torrentMeta.name}</strong>
+            <span class="num muted">{fmt.bytes(torrentMeta.totalSize)}</span>
+          </div>
+          {#each torrentMeta.fileList as f (f.index)}
+            <label class="tfile">
+              <input type="checkbox" bind:checked={torrentSelected[f.index]} />
+              <span class="ellipsis grow">{f.name}</span>
+              <span class="num faint">{fmt.bytes(f.size)}</span>
+            </label>
+          {/each}
+        </div>
+      {/if}
       <div>
         <label for="nd-tdir">{t("new.folder")}</label>
         <div class="row">
@@ -293,7 +389,18 @@
           <span>{t("video.pageHint")}</span>
           {#if reading}<span class="muted">{t("video.reading")} {t("video.firstTime")}</span>{/if}
         </div>
-        <button type="button" class="primary" onclick={findVideo} disabled={reading}>{t("video.find")}</button>
+        <div class="row">
+          {#if looksLikePlaylist}
+            <button type="button" onclick={openPlaylist} disabled={reading}>{t("new.playlist")}</button>
+          {/if}
+          <button type="button" class="primary" onclick={findVideo} disabled={reading}>{t("video.find")}</button>
+        </div>
+      </div>
+    {/if}
+
+    {#if alreadyInList}
+      <div class="box" role="status">
+        <span class="muted">{t("new.alreadyInList")}</span>
       </div>
     {/if}
 
@@ -322,6 +429,18 @@
           <input id="nd-dir" bind:value={dir} oninput={() => (dirTouched = true)} />
           <button type="button" onclick={browse}>{t("new.browse")}</button>
         </div>
+        {#if recentFolders.length}
+          <div class="recent" aria-label={t("new.recentFolders")}>
+            {#each recentFolders as folder (folder)}
+              <button type="button" class="chip-dir" title={folder} onclick={() => ((dir = folder), (dirTouched = true))}>
+                {folder.split(/[\\/]/).filter(Boolean).pop() || folder}
+              </button>
+            {/each}
+          </div>
+        {/if}
+        {#if !pending}
+          <label class="own-folder"><input type="checkbox" bind:checked={ownFolder} />{t("new.ownFolder")}</label>
+        {/if}
       </div>
 
       <div class="two">
@@ -477,5 +596,58 @@
   .more {
     margin-right: auto;
     align-self: center;
+  }
+  .recent {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .chip-dir {
+    height: 22px;
+    padding: 0 8px;
+    font-size: 11.5px;
+    color: var(--muted);
+    border-color: var(--border);
+  }
+  .own-folder {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 8px;
+    font-size: 12.5px;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .tfiles {
+    max-height: 180px;
+    overflow: auto;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+    background: var(--raised);
+  }
+  .tfiles-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--rule);
+    font-size: 12.5px;
+  }
+  .tfile {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 10px;
+    font-size: 12.5px;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .tfile:hover {
+    background: var(--hover);
+  }
+  .grow {
+    flex: 1;
+    min-width: 0;
   }
 </style>

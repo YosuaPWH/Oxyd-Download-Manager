@@ -15,6 +15,7 @@
     isActive,
     run,
     saveLayout,
+    saveSettings,
     selectedDownloads,
     setGlobalLimit,
     type View,
@@ -155,26 +156,38 @@
     if (document.querySelector(".backdrop")) return;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
-    if (mod && key === "n") {
+    // Match physical `code` too so Ctrl shortcuts work on non-Latin keyboard layouts.
+    if (mod && (key === "n" || e.code === "KeyN")) {
       e.preventDefault();
       app.manualUrl = "";
-    } else if (mod && key === "b") {
+    } else if (mod && (key === "b" || e.code === "KeyB")) {
       e.preventDefault();
       app.batch = "";
-    } else if (mod && key === "g") {
+    } else if (mod && (key === "g" || e.code === "KeyG")) {
       e.preventDefault();
       app.grabber = true;
-    } else if (mod && key === "i") {
+    } else if (mod && (key === "i" || e.code === "KeyI")) {
       e.preventDefault();
       toggleInspector();
-    } else if (mod && e.key === ",") {
+    } else if (mod && (e.key === "," || e.code === "Comma")) {
       e.preventDefault();
       await run(api.openSettings);
-    } else if (mod && key === "f") {
+    } else if (mod && (key === "f" || e.code === "KeyF")) {
       e.preventDefault();
       await tick();
       searchBox?.focus();
       searchBox?.select();
+    } else if (mod && (e.key === "=" || e.key === "+" || e.code === "Equal")) {
+      e.preventDefault();
+      const next = Math.min(200, (app.settings?.uiZoom ?? 100) + 10);
+      void run(() => saveSettings({ uiZoom: next }));
+    } else if (mod && (e.key === "-" || e.code === "Minus")) {
+      e.preventDefault();
+      const next = Math.max(80, (app.settings?.uiZoom ?? 100) - 10);
+      void run(() => saveSettings({ uiZoom: next }));
+    } else if (mod && (e.key === "0" || e.code === "Digit0")) {
+      e.preventDefault();
+      void run(() => saveSettings({ uiZoom: 100 }));
     }
   }
 
@@ -378,6 +391,23 @@
         <span class="sched" title={t("set.schedule")}><Icon name="calendar" size={12} />{schedule.when} <span class="num">{schedule.time}</span></span>
       {/if}
       <span class="grow"></span>
+      {#if app.settings?.proxy}
+        {@const proxyOn = !app.settings.connection.direct}
+        <button
+          class="chip"
+          class:on={proxyOn}
+          title={app.settings.proxy}
+          onclick={() =>
+            app.settings &&
+            run(() =>
+              saveSettings({
+                connection: { ...app.settings!.connection, direct: !app.settings!.connection.direct },
+              }),
+            )}
+        >
+          <Icon name="link" size={12} />{proxyOn ? t("status.proxyOn") : t("status.proxyOff")}
+        </button>
+      {/if}
       <span class="limit">
         <button
           class="chip"
@@ -435,6 +465,10 @@
 {:else if app.videoPage}
   {#await import("./components/VideoDialog.svelte") then { default: VideoDialog }}
     <VideoDialog probe={app.videoPage} onclose={() => (app.videoPage = null)} />
+  {/await}
+{:else if app.playlistPage}
+  {#await import("./components/PlaylistDialog.svelte") then { default: PlaylistDialog }}
+    <PlaylistDialog probe={app.playlistPage} onclose={() => (app.playlistPage = null)} />
   {/await}
 {:else if app.manualUrl !== null}
   {#await import("./components/NewDownloadDialog.svelte") then { default: NewDownloadDialog }}

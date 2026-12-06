@@ -53,6 +53,10 @@ export interface DownloadInfo {
   /** Id of the queue the download waits in. */
   queue: string;
   kind: Kind;
+  pinned?: boolean;
+  sourcePage?: string | null;
+  torrentFiles?: number[] | null;
+  fileMissing?: boolean;
 }
 
 export type Kind = "http" | "ftp" | "torrent";
@@ -96,12 +100,13 @@ export const CONVERT_FORMATS = ["mp4", "mkv", "webm", "mp3", "m4a"] as const;
 export type ToolJob =
   | { type: "convert"; format: (typeof CONVERT_FORMATS)[number] }
   | { type: "shrink"; megabytes: number }
-  | { type: "zip"; name: string };
+  | { type: "zip"; name: string }
+  | { type: "extract" };
 
 /** A tool job as the backend reports it. */
 export interface JobStatus {
   id: string;
-  kind: "convert" | "shrink" | "zip";
+  kind: "convert" | "shrink" | "zip" | "extract";
   name: string;
   state: "waiting" | "running" | "done" | "failed" | "cancelled";
   progress: number;
@@ -201,8 +206,11 @@ export interface Settings {
     ytdlpPath: string;
     ffmpegPath: string;
     autoUpdate: boolean;
+    preferredCodec: "auto" | "h264" | "vp9" | "av1";
     postprocess: {
       embedSubtitles: boolean;
+      saveSubtitles: boolean;
+      subtitleFormat: "srt" | "original";
       subtitleLanguages: string;
       embedMetadata: boolean;
       embedThumbnail: boolean;
@@ -217,8 +225,14 @@ export interface Settings {
   sound: boolean;
   /** Open a progress window for every download that starts right away. */
   progressWindow: boolean;
+  progressWindowBackgroundOnly: boolean;
   /** Check GitHub Releases once a day when the main window opens. */
   checkUpdates: boolean;
+  autoCleanupDays: number;
+  useServerTime: boolean;
+  uiZoom: number;
+  extraTrackers: string[];
+  remoteControl: boolean;
 }
 
 export const ACCENTS = ["oxide", "copper", "azure", "violet", "rose", "graphite"] as const;
@@ -266,7 +280,70 @@ export interface NewDownload {
   queue?: string | null;
   /** `url` is a .torrent file (path or link) whose content is wanted. */
   torrent?: boolean;
+  sourcePage?: string | null;
+  torrentFiles?: number[] | null;
+  ownFolder?: boolean;
   headers?: { referer?: string | null };
+}
+
+export interface PlaylistEntry {
+  id: string;
+  title: string;
+  url: string;
+  duration: number | null;
+}
+
+export interface PlaylistProbe {
+  pageUrl: string;
+  title: string;
+  uploader: string | null;
+  entries: PlaylistEntry[];
+}
+
+export interface TorrentFile {
+  index: number;
+  name: string;
+  size: number;
+}
+
+export interface TorrentMeta {
+  infoHash: string;
+  name: string;
+  totalSize: number;
+  files: number;
+  fileList: TorrentFile[];
+}
+
+export interface DayStat {
+  day: string;
+  bytes: number;
+  count: number;
+}
+
+export interface HostStat {
+  host: string;
+  bytes: number;
+  count: number;
+}
+
+export interface CategoryStat {
+  category: Category;
+  bytes: number;
+  count: number;
+}
+
+export interface DownloadStats {
+  todayBytes: number;
+  todayCount: number;
+  weekBytes: number;
+  weekCount: number;
+  monthBytes: number;
+  monthCount: number;
+  totalBytes: number;
+  totalCount: number;
+  daily: DayStat[];
+  topHosts: HostStat[];
+  categories: CategoryStat[];
 }
 
 export type EngineEvent =

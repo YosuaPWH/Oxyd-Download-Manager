@@ -4,17 +4,21 @@ import { errorText } from "./i18n.svelte";
 import type {
   Category,
   DownloadInfo,
+  DownloadStats,
   DuplicatePolicy,
   EngineEvent,
   GrabResult,
   NewDownload,
-  Queue,
-  ToolJob,
   PendingAdd,
+  PlaylistEntry,
+  PlaylistProbe,
   ProbeInfo,
+  Queue,
   RefreshResult,
   Settings,
+  ToolJob,
   ToolStatus,
+  TorrentMeta,
   UpdateInfo,
   UpdateProgress,
   VideoProbe,
@@ -124,6 +128,23 @@ export const api = {
   miniOpen: () => invoke<boolean>("mini_open"),
   showMain: () => invoke<void>("show_main_window"),
   showProgress: (id: string) => invoke<void>("show_progress", { id }),
+  setPinned: (id: string, pinned: boolean) => invoke<DownloadInfo>("set_pinned", { id, pinned }),
+  moveDownloadFolder: (ids: string[]) => invoke<number>("move_download_folder", { ids }),
+  getStats: () => invoke<DownloadStats>("get_stats"),
+  clearStats: () => invoke<void>("clear_stats"),
+  probePlaylist: (url: string) => invoke<PlaylistProbe>("probe_playlist", { url }),
+  addPlaylist: (options: {
+    title: string;
+    entries: PlaylistEntry[];
+    preset: string;
+    dir: string | null;
+    queue: string | null;
+    start: boolean;
+    subfolder: boolean;
+    numbered: boolean;
+  }) => invoke<number>("add_playlist", { options }),
+  probeTorrent: (url: string) => invoke<TorrentMeta>("probe_torrent", { url }),
+  openExternalUrl: (url: string) => invoke<void>("open_external_url", { url }),
 };
 
 export function onEngineEvent(cb: (e: EngineEvent) => void): Promise<UnlistenFn> {

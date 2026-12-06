@@ -39,6 +39,9 @@ function dl(p: Partial<DownloadInfo> & Pick<DownloadInfo, "id" | "filename">): D
     media: null,
     queue: "main",
     kind: "http",
+    pinned: false,
+    sourcePage: null,
+    fileMissing: false,
     ...p,
   };
 }
@@ -234,8 +237,8 @@ let settings: Settings = {
   language: new URLSearchParams(location.search).get("lang") === "en" ? "en" : "id",
   schedule: { enabled: true, start: "01:00", stop: "06:30", days: [0, 1, 2, 3, 4] },
   afterQueue: "nothing",
-  video: { ytdlpPath: "", ffmpegPath: "", autoUpdate: true, postprocess: {
-    embedSubtitles: false, subtitleLanguages: "", embedMetadata: false, embedThumbnail: false, embedChapters: false, sponsorblock: "off",
+  video: { ytdlpPath: "", ffmpegPath: "", autoUpdate: true, preferredCodec: "auto", postprocess: {
+    embedSubtitles: false, saveSubtitles: false, subtitleFormat: "srt", subtitleLanguages: "", embedMetadata: false, embedThumbnail: false, embedChapters: false, sponsorblock: "off",
   } },
   scanner: { enabled: false, extensions: [] },
   accent: "oxide",
@@ -243,7 +246,13 @@ let settings: Settings = {
   glass: true,
   sound: true,
   progressWindow: true,
+  progressWindowBackgroundOnly: false,
   checkUpdates: true,
+  autoCleanupDays: 0,
+  useServerTime: false,
+  uiZoom: 100,
+  extraTrackers: [],
+  remoteControl: false,
 };
 
 let queues: Queue[] = [
@@ -435,7 +444,66 @@ export function installMock() {
           setTimeout(() => void emit("oxyd://update", { state: "installing", downloaded: 8 * MB, total: 8 * MB, message: null }), 400);
           return null;
         case "open_release_url":
+        case "open_external_url":
           return null;
+        case "set_pinned": {
+          const d = downloads.find((x) => x.id === a.id);
+          if (d) {
+            d.pinned = Boolean(a.pinned);
+            void emit("oxyd://event", { type: "updated", download: d });
+          }
+          return d ?? null;
+        }
+        case "move_download_folder":
+          return (a.ids as string[]).length;
+        case "get_stats":
+          return {
+            todayBytes: 896 * MB, todayCount: 2,
+            weekBytes: 6.4 * 1024 * MB, weekCount: 11,
+            monthBytes: 24.8 * 1024 * MB, monthCount: 38,
+            totalBytes: 42.1 * 1024 * MB, totalCount: 74,
+            daily: Array.from({ length: 30 }, (_, i) => ({
+              day: new Date(Date.now() - (29 - i) * 86_400_000).toISOString().slice(0, 10),
+              bytes: ((i * 37) % 12) * 140 * MB,
+              count: (i % 4),
+            })),
+            topHosts: [
+              { host: "releases.ubuntu.com", bytes: 11.6 * 1024 * MB, count: 2 },
+              { host: "youtube.com", bytes: 6.2 * 1024 * MB, count: 18 },
+              { host: "download.blender.org", bytes: 3.1 * 1024 * MB, count: 5 },
+            ],
+            categories: [
+              { category: "archive", bytes: 24.1 * 1024 * MB, count: 14 },
+              { category: "video", bytes: 12.4 * 1024 * MB, count: 29 },
+              { category: "program", bytes: 4.8 * 1024 * MB, count: 19 },
+            ],
+          };
+        case "clear_stats":
+          return null;
+        case "probe_playlist":
+          return {
+            pageUrl: String(a.url),
+            title: "Rust Async Course",
+            uploader: "Oxyd Demo",
+            entries: [
+              { id: "1", title: "01 Introduction to Tokio", url: "https://www.youtube.com/watch?v=demo1", duration: 612 },
+              { id: "2", title: "02 Channels and Select", url: "https://www.youtube.com/watch?v=demo2", duration: 845 },
+              { id: "3", title: "03 Graceful Shutdown", url: "https://www.youtube.com/watch?v=demo3", duration: 730 },
+            ],
+          };
+        case "add_playlist":
+          return ((a.options as { entries?: unknown[] })?.entries?.length ?? 0);
+        case "probe_torrent":
+          return {
+            infoHash: "6f84758b0ddd8dc05840bf932a77935d8b5b8b93",
+            name: "debian-13.1.0-amd64",
+            totalSize: 754 * MB,
+            files: 2,
+            fileList: [
+              { index: 0, name: "debian-13.1.0-amd64-netinst.iso", size: 753 * MB },
+              { index: 1, name: "SHA256SUMS.txt", size: 1 * MB },
+            ],
+          };
         case "refresh_target":
           return null;
         case "clear_completed":

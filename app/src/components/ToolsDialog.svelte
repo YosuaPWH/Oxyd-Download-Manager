@@ -7,11 +7,12 @@
 
   let { downloads, onclose }: { downloads: DownloadInfo[]; onclose: () => void } = $props();
 
-  type Tab = "convert" | "shrink" | "zip";
+  type Tab = "convert" | "shrink" | "zip" | "extract";
   const media = $derived(downloads.filter((d) => d.category === "video" || d.category === "music"));
   const videos = $derived(downloads.filter((d) => d.category === "video"));
+  const zips = $derived(downloads.filter((d) => d.filename.toLowerCase().endsWith(".zip")));
   // svelte-ignore state_referenced_locally
-  let tab = $state<Tab>(media.length ? "convert" : "zip");
+  let tab = $state<Tab>(media.length ? "convert" : zips.length ? "extract" : "zip");
   let format = $state<(typeof CONVERT_FORMATS)[number]>("mp4");
   let megabytes = $state(25);
   // svelte-ignore state_referenced_locally
@@ -25,9 +26,12 @@
     { value: "convert", key: "tools.convert", n: media.length },
     { value: "shrink", key: "tools.shrink", n: videos.length },
     { value: "zip", key: "tools.zip", n: downloads.length },
+    { value: "extract", key: "tools.extract", n: zips.length },
   ]);
   /** What the chosen tool works on. */
-  const targets = $derived(tab === "convert" ? media : tab === "shrink" ? videos : downloads);
+  const targets = $derived(
+    tab === "convert" ? media : tab === "shrink" ? videos : tab === "extract" ? zips : downloads,
+  );
   const total = $derived(targets.reduce((s, d) => s + (d.totalSize ?? 0), 0));
 
   async function run() {
@@ -36,7 +40,9 @@
         ? { type: "convert", format }
         : tab === "shrink"
           ? { type: "shrink", megabytes: Math.max(1, Math.round(megabytes)) }
-          : { type: "zip", name: zipName.trim() || t("tools.zipDefault") };
+          : tab === "extract"
+            ? { type: "extract" }
+            : { type: "zip", name: zipName.trim() || t("tools.zipDefault") };
     busy = true;
     error = null;
     try {
@@ -79,6 +85,10 @@
           {/each}
         </div>
         <p class="faint hint">{t("tools.shrinkHint")}</p>
+      </div>
+    {:else if tab === "extract"}
+      <div>
+        <p class="faint hint">{t("tools.hint.extract")}</p>
       </div>
     {:else}
       <div>
